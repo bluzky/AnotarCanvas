@@ -58,6 +58,9 @@ public extension ObjectAttributes {
     /// Text color
     static let textColor = "textColor"
 
+    /// Optional text background color. Use NSNull to clear it.
+    static let textBackgroundColor = "textBackgroundColor"
+
     /// Font size in points
     static let fontSize = "fontSize"
 

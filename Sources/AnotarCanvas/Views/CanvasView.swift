@@ -130,7 +130,8 @@ public struct CanvasView: View {
         .onScrollGesture(
             scroll: { delta in
                 // Two-finger trackpad scroll to pan
-                viewModel.panViewport(by: CGSize(width: delta.x, height: delta.y))
+                let speed = viewModel.scrollPanSpeed
+                viewModel.panViewport(by: CGSize(width: delta.x * speed, height: delta.y * speed))
             },
             magnify: { magnification, _ in
                 let anchor = currentHoverLocation ?? CGPoint(x: viewModel.canvasSize.width / 2, y: viewModel.canvasSize.height / 2)

@@ -260,6 +260,13 @@ public struct AnyCanvasObject: Identifiable {
                 textContent.textAttributes.textColor = CodableColor(color)
                 modified = true
             }
+            if let color = attributes[ObjectAttributes.textBackgroundColor] as? Color {
+                textContent.textAttributes.backgroundColor = CodableColor(color)
+                modified = true
+            } else if attributes[ObjectAttributes.textBackgroundColor] is NSNull {
+                textContent.textAttributes.backgroundColor = nil
+                modified = true
+            }
             if let size = attributes["fontSize"] as? CGFloat {
                 textContent.textAttributes.fontSize = size
                 modified = true
@@ -286,6 +293,13 @@ public struct AnyCanvasObject: Identifiable {
             var modified = false
             if let color = attributes["textColor"] as? Color {
                 line.labelAttributes.textColor = CodableColor(color)
+                modified = true
+            }
+            if let color = attributes[ObjectAttributes.textBackgroundColor] as? Color {
+                line.labelAttributes.backgroundColor = CodableColor(color)
+                modified = true
+            } else if attributes[ObjectAttributes.textBackgroundColor] is NSNull {
+                line.labelAttributes.backgroundColor = nil
                 modified = true
             }
             if let size = attributes["fontSize"] as? CGFloat {

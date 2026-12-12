@@ -355,6 +355,7 @@ public class CanvasViewModel: ObservableObject {
             // Note: LineObject now implements TextContentObject via computed properties
             if let textContent = first.asTextContent {
                 result[ObjectAttributes.textColor] = textContent.textAttributes.textColor.color
+                result[ObjectAttributes.textBackgroundColor] = textContent.textAttributes.backgroundColor?.color ?? NSNull()
                 result[ObjectAttributes.fontSize] = textContent.textAttributes.fontSize
                 result[ObjectAttributes.fontFamily] = textContent.textAttributes.fontFamily
                 result[ObjectAttributes.horizontalTextAlignment] = textContent.textAttributes.horizontalAlignment
@@ -392,6 +393,15 @@ public class CanvasViewModel: ObservableObject {
             if let textContent = obj.asTextContent {
                 if result[ObjectAttributes.textColor] as? Color != textContent.textAttributes.textColor.color {
                     result.removeValue(forKey: ObjectAttributes.textColor)
+                }
+                let background = result[ObjectAttributes.textBackgroundColor]
+                let textBackground = textContent.textAttributes.backgroundColor?.color
+                if let backgroundColor = background as? Color {
+                    if backgroundColor != textBackground {
+                        result.removeValue(forKey: ObjectAttributes.textBackgroundColor)
+                    }
+                } else if !(background is NSNull && textBackground == nil) {
+                    result.removeValue(forKey: ObjectAttributes.textBackgroundColor)
                 }
                 if result[ObjectAttributes.fontSize] as? CGFloat != textContent.textAttributes.fontSize {
                     result.removeValue(forKey: ObjectAttributes.fontSize)
@@ -1051,6 +1061,9 @@ public class CanvasViewModel: ObservableObject {
     // MARK: - Viewport Control
 
     /// Pan the viewport by a delta
+    /// Multiplier applied to scroll gestures when panning the canvas
+    public var scrollPanSpeed: CGFloat = 1.6
+
     public func panViewport(by delta: CGSize) {
         guard !viewportLocked else { return }
         viewport.pan(by: delta)

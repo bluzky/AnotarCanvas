@@ -133,7 +133,7 @@ open class ShapeTool: CanvasTool {
         )
 
         // Use memberwise initializer to set stroke and fill independently
-        return ShapeObject(
+        var shape = ShapeObject(
             id: UUID(),
             position: origin,
             size: size,
@@ -152,6 +152,12 @@ open class ShapeTool: CanvasTool {
             isLocked: false,
             zIndex: 0
         )
+        // Corner rounding from the tool's custom attributes (rectangles only draw it)
+        if let custom = attrs[ObjectAttributes.customAttributes] as? [String: Any],
+           let radius = custom["borderRadius"] as? CGFloat {
+            shape.borderRadius = radius
+        }
+        return shape
     }
 
     private func clampedEnd(start: CGPoint, current: CGPoint, shiftHeld: Bool) -> CGPoint {
