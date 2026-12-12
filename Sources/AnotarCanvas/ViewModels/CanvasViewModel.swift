@@ -88,6 +88,10 @@ public class CanvasViewModel: ObservableObject {
 
     @Published public var selectedTool: DrawingTool = .select {
         didSet {
+            // Finish anything the previous tool was in the middle of drawing
+            if oldValue != selectedTool {
+                ToolRegistry.shared.tool(for: oldValue)?.finishInProgress(viewModel: self)
+            }
             // Exit text editing when switching tools
             deselectAll()
         }

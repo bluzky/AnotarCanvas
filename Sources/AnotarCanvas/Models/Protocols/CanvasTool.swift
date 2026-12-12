@@ -62,6 +62,38 @@ public protocol CanvasTool {
     /// Return nil if the tool has no custom attributes
     /// Tools can use this to display their own SwiftUI controls
     func customToolControls(viewModel: CanvasViewModel) -> AnyView?
+
+    // MARK: Multi-step drawing (optional)
+    //
+    // Tools that build an object over several clicks (e.g. PathTool) keep an
+    // "in progress" session between gestures. All of these have defaults, so
+    // single-gesture tools don't implement them.
+
+    /// Second click of a double-click. Default: treated as another click.
+    func handleDoubleClick(at point: CGPoint, viewModel: CanvasViewModel, shiftHeld: Bool)
+
+    /// Pointer moved over the canvas without a button pressed (canvas coordinates).
+    func handlePointerMoved(to point: CGPoint, viewModel: CanvasViewModel)
+
+    /// Whether the tool is in the middle of drawing something. While true the
+    /// canvas shows `renderInProgressPreview` and the host should send it keys.
+    func isInProgress(viewModel: CanvasViewModel) -> Bool
+
+    /// Preview of the object being built, shown between gestures (canvas coordinates).
+    func renderInProgressPreview(viewModel: CanvasViewModel) -> AnyView
+
+    /// A key pressed while in progress. Return true if the tool handled it.
+    func handleKey(_ key: CanvasToolKey, viewModel: CanvasViewModel) -> Bool
+
+    /// Finish (or discard) any in-progress drawing, e.g. when switching tools.
+    func finishInProgress(viewModel: CanvasViewModel)
+}
+
+/// Keys a multi-step tool can react to while drawing.
+public enum CanvasToolKey: Sendable {
+    case returnKey
+    case escape
+    case deleteBackward
 }
 
 // MARK: - Default Implementations
@@ -84,6 +116,20 @@ public extension CanvasTool {
         // Default: no custom controls
         return nil
     }
+
+    func handleDoubleClick(at point: CGPoint, viewModel: CanvasViewModel, shiftHeld: Bool) {
+        handleClick(at: point, viewModel: viewModel, shiftHeld: shiftHeld)
+    }
+
+    func handlePointerMoved(to point: CGPoint, viewModel: CanvasViewModel) {}
+
+    func isInProgress(viewModel: CanvasViewModel) -> Bool { false }
+
+    func renderInProgressPreview(viewModel: CanvasViewModel) -> AnyView { AnyView(EmptyView()) }
+
+    func handleKey(_ key: CanvasToolKey, viewModel: CanvasViewModel) -> Bool { false }
+
+    func finishInProgress(viewModel: CanvasViewModel) {}
 
     func renderPreview(
         start: CGPoint,
