@@ -111,3 +111,72 @@ struct SmartGuidesValueTests {
         #expect(SmartGuides.guide(at: 50, axis: .vertical, spanning: rect, targets: [target]) == nil)
     }
 }
+
+struct SpacingGuidesTests {
+    // Two objects in a row with a 30pt gap between them (x 50 → 80)
+    let a = CGRect(x: 0, y: 0, width: 50, height: 50)
+    let b = CGRect(x: 80, y: 0, width: 50, height: 50)
+
+    @Test func snapsToMatchExistingGap() {
+        // Equal spacing puts the moving object at x 160 (30pt right of b)
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 163, y: 0, width: 50, height: 50),
+            against: [a, b], threshold: 6
+        )
+        #expect(result.offset.width == -3)
+        #expect(result.spacings.contains(SpacingGuide(direction: .horizontal, start: 130, end: 160, position: 25)))
+        #expect(result.spacings.contains(SpacingGuide(direction: .horizontal, start: 50, end: 80, position: 25)))
+        #expect(result.spacings.count == 2)
+    }
+
+    @Test func snapsToMatchGapOnTheLeft() {
+        // 30pt left of a puts the moving object at x -80
+        let result = SmartGuides.snap(
+            moving: CGRect(x: -82, y: 0, width: 50, height: 50),
+            against: [a, b], threshold: 6
+        )
+        #expect(result.offset.width == 2)
+        #expect(result.spacings.contains { $0.start == -30 && $0.end == 0 })
+    }
+
+    @Test func snapsHalfwayBetweenNeighbors() {
+        let c = CGRect(x: 200, y: 0, width: 50, height: 50)
+        // Halfway between a (ends 50) and c (starts 200) is x 100 for a 50pt object
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 97, y: 0, width: 50, height: 50),
+            against: [a, c], threshold: 6
+        )
+        #expect(result.offset.width == 3)
+        #expect(result.spacings.map(\.distance) == [50, 50])
+    }
+
+    @Test func snapsEqualSpacingInAColumn() {
+        let top = CGRect(x: 0, y: 0, width: 50, height: 50)
+        let middle = CGRect(x: 0, y: 80, width: 50, height: 50)
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 0, y: 164, width: 50, height: 50),
+            against: [top, middle], threshold: 6
+        )
+        #expect(result.offset.height == -4)
+        #expect(result.spacings.contains(SpacingGuide(direction: .vertical, start: 130, end: 160, position: 25)))
+    }
+
+    @Test func alignmentWinsWhenCloser() {
+        let edge = CGRect(x: 161, y: 300, width: 10, height: 10)   // left edge at 161
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 162, y: 0, width: 50, height: 50),    // spacing wants -2, alignment -1
+            against: [a, b, edge], threshold: 6
+        )
+        #expect(result.offset.width == -1)
+        #expect(result.spacings.isEmpty)
+    }
+
+    @Test func ignoresObjectsOutsideTheRow() {
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 163, y: 100, width: 50, height: 50),
+            against: [a, b], threshold: 6
+        )
+        #expect(result.offset.width == 0)
+        #expect(result.spacings.isEmpty)
+    }
+}

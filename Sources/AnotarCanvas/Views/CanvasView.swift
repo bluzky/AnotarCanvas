@@ -125,8 +125,12 @@ public struct CanvasView: View {
                 }
 
                 // Smart alignment guides while moving (not affected by viewport transform)
-                if !viewModel.alignmentGuides.isEmpty {
-                    AlignmentGuidesView(guides: viewModel.alignmentGuides, viewport: viewModel.viewport)
+                if !viewModel.alignmentGuides.isEmpty || !viewModel.spacingGuides.isEmpty {
+                    AlignmentGuidesView(
+                        guides: viewModel.alignmentGuides,
+                        spacings: viewModel.spacingGuides,
+                        viewport: viewModel.viewport
+                    )
                 }
             }
             .clipped()
@@ -485,11 +489,9 @@ public struct CanvasView: View {
                     )
                     translation.width += snap.offset.width
                     translation.height += snap.offset.height
-                    if viewModel.alignmentGuides != snap.guides {
-                        viewModel.alignmentGuides = snap.guides
-                    }
-                } else if !viewModel.alignmentGuides.isEmpty {
-                    viewModel.alignmentGuides = []
+                    viewModel.setSnapGuides(snap.guides, spacings: snap.spacings)
+                } else {
+                    viewModel.setSnapGuides([])
                 }
 
                 // Move all selected objects by what hasn't been applied yet
@@ -753,7 +755,7 @@ public struct CanvasView: View {
             && !aspectLocked
         guard canSnap else {
             handleResize(zone: zone, canvasLocation: canvasLocation, anchor: anchor)
-            if !viewModel.alignmentGuides.isEmpty { viewModel.alignmentGuides = [] }
+            viewModel.setSnapGuides([])
             return
         }
 
@@ -781,7 +783,7 @@ public struct CanvasView: View {
                 guides.append(guide)
             }
         }
-        if viewModel.alignmentGuides != guides { viewModel.alignmentGuides = guides }
+        viewModel.setSnapGuides(guides)
     }
 
     private func handleDragEnded(_ value: DragGesture.Value) {
@@ -894,9 +896,7 @@ public struct CanvasView: View {
         moveStartBounds = nil
         snapCandidates = []
         appliedTranslation = .zero
-        if !viewModel.alignmentGuides.isEmpty {
-            viewModel.alignmentGuides = []
-        }
+        viewModel.setSnapGuides([])
         initialObjectFrames = [:]
         initialRotation = 0
         rotationStartAngle = 0

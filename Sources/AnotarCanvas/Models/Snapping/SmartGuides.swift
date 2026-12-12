@@ -37,10 +37,12 @@ public struct SnapResult: Equatable, Sendable {
     /// Add this to the proposed translation.
     public var offset: CGSize = .zero
     public var guides: [AlignmentGuide] = []
+    public var spacings: [SpacingGuide] = []
 
-    public init(offset: CGSize = .zero, guides: [AlignmentGuide] = []) {
+    public init(offset: CGSize = .zero, guides: [AlignmentGuide] = [], spacings: [SpacingGuide] = []) {
         self.offset = offset
         self.guides = guides
+        self.spacings = spacings
     }
 }
 
@@ -48,28 +50,37 @@ public enum SmartGuides {
     /// Lines closer than this are treated as aligned when collecting guides.
     static let matchTolerance: CGFloat = 0.5
 
-    /// Snap `moving` to the edges and centers of `targets`.
+    /// Snap `moving` to the edges and centers of `targets`, or to equal spacing.
     ///
-    /// Each axis snaps independently to the closest line within `threshold`.
+    /// Each axis snaps independently to whichever is closest within `threshold`:
+    /// aligning with a target line, or matching the spacing between targets
+    /// (alignment wins a tie).
     /// - Parameter threshold: maximum snap distance, in canvas units
     ///   (pass screen points divided by the viewport scale).
     public static func snap(moving: CGRect, against targets: [CGRect], threshold: CGFloat) -> SnapResult {
-        var result = SnapResult()
-        guard !targets.isEmpty, threshold > 0 else { return result }
+        guard !targets.isEmpty, threshold > 0 else { return SnapResult() }
 
-        for axis in [AlignmentGuide.Axis.vertical, .horizontal] {
-            guard let delta = closestDelta(moving: moving, targets: targets, axis: axis, threshold: threshold) else {
-                continue
-            }
-            let snapped = axis == .vertical
-                ? moving.offsetBy(dx: delta, dy: 0)
-                : moving.offsetBy(dx: 0, dy: delta)
-            result.guides += guides(for: snapped, targets: targets, axis: axis)
-            if axis == .vertical {
-                result.offset.width = delta
-            } else {
-                result.offset.height = delta
-            }
+        enum Kind { case alignment, spacing }
+        func choose(_ axis: AlignmentGuide.Axis, _ direction: SpacingGuide.Direction) -> (CGFloat, Kind)? {
+            let align = closestDelta(moving: moving, targets: targets, axis: axis, threshold: threshold)
+            let spacing = closestSpacingDelta(moving: moving, targets: targets, direction: direction, threshold: threshold)
+            if let spacing, abs(spacing) < abs(align ?? .infinity) { return (spacing, .spacing) }
+            return align.map { ($0, .alignment) }
+        }
+        let x = choose(.vertical, .horizontal)
+        let y = choose(.horizontal, .vertical)
+
+        var result = SnapResult(offset: CGSize(width: x?.0 ?? 0, height: y?.0 ?? 0))
+        let snapped = moving.offsetBy(dx: result.offset.width, dy: result.offset.height)
+        switch x?.1 {
+        case .alignment: result.guides += guides(for: snapped, targets: targets, axis: .vertical)
+        case .spacing: result.spacings += spacingGuides(for: snapped, targets: targets, direction: .horizontal)
+        case nil: break
+        }
+        switch y?.1 {
+        case .alignment: result.guides += guides(for: snapped, targets: targets, axis: .horizontal)
+        case .spacing: result.spacings += spacingGuides(for: snapped, targets: targets, direction: .vertical)
+        case nil: break
         }
         return result
     }

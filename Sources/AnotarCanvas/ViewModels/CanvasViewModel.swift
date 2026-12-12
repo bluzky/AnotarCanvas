@@ -85,6 +85,15 @@ public class CanvasViewModel: ObservableObject {
     /// Guides to draw while a move is snapping (canvas coordinates). Empty when idle.
     @Published public var alignmentGuides: [AlignmentGuide] = []
 
+    /// Equal-spacing markers to draw while a move is snapping. Empty when idle.
+    @Published public var spacingGuides: [SpacingGuide] = []
+
+    /// Show the given guides, publishing only when they change.
+    public func setSnapGuides(_ guides: [AlignmentGuide], spacings: [SpacingGuide] = []) {
+        if alignmentGuides != guides { alignmentGuides = guides }
+        if spacingGuides != spacings { spacingGuides = spacings }
+    }
+
     // MARK: - Unified Object Storage
 
     /// Primary storage for all canvas objects, sorted by zIndex
