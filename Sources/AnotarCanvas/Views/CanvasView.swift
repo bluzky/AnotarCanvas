@@ -77,6 +77,12 @@ public struct CanvasView: View {
                         )
                     }
 
+                    // Multi-step tool session preview (e.g. a path being drawn)
+                    if let tool = toolRegistry.tool(for: viewModel.selectedTool),
+                       tool.isInProgress(viewModel: viewModel) {
+                        tool.renderInProgressPreview(viewModel: viewModel)
+                    }
+
                     // Tool drag preview (dispatched via ToolRegistry)
                     if let start = viewModel.dragStartPoint,
                        let current = viewModel.currentDragPoint,
@@ -148,6 +154,11 @@ public struct CanvasView: View {
             switch phase {
             case .active(let location):
                 currentHoverLocation = location
+                // Let drawing tools follow the pointer between clicks
+                if viewModel.selectedTool != .select && viewModel.selectedTool != .hand,
+                   let tool = toolRegistry.tool(for: viewModel.selectedTool) {
+                    tool.handlePointerMoved(to: viewModel.viewport.screenToCanvas(location), viewModel: viewModel)
+                }
             case .ended:
                 currentHoverLocation = nil
             }
@@ -773,8 +784,11 @@ public struct CanvasView: View {
         // Select and hand tool click logic runs inline; all other tools delegate to registry.
         if viewModel.selectedTool != .select && viewModel.selectedTool != .hand {
             if let tool = toolRegistry.tool(for: viewModel.selectedTool) {
-                print("[CanvasView] handleClick dispatching to tool: \(tool.name) at \(canvasLocation)")
-                tool.handleClick(at: canvasLocation, viewModel: viewModel, shiftHeld: shiftHeld)
+                if isDoubleClickDetected(at: screenLocation) {
+                    tool.handleDoubleClick(at: canvasLocation, viewModel: viewModel, shiftHeld: shiftHeld)
+                } else {
+                    tool.handleClick(at: canvasLocation, viewModel: viewModel, shiftHeld: shiftHeld)
+                }
             } else {
                 assertionFailure("No registered tool found for selected tool: \(viewModel.selectedTool)")
             }
