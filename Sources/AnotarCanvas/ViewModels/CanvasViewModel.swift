@@ -82,6 +82,13 @@ public class CanvasViewModel: ObservableObject {
     /// Holding ⌘ while dragging turns snapping off for that drag.
     public var smartGuidesEnabled: Bool = true
 
+    /// Whether moves, resizes and drawing snap to the grid. Smart guides take
+    /// precedence on an axis when both apply. Holding ⌘ turns this off too.
+    public var snapToGrid: Bool = false
+
+    /// Grid spacing in canvas units, shared by the dot grid and grid snapping.
+    @Published public var gridSpacing: CGFloat = 20
+
     /// Guides to draw while a move is snapping (canvas coordinates). Empty when idle.
     @Published public var alignmentGuides: [AlignmentGuide] = []
 

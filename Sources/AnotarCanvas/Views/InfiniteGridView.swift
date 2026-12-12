@@ -10,8 +10,8 @@ import SwiftUI
 /// Renders an infinite dot grid that moves with the viewport
 struct InfiniteGridView: View {
     let viewport: ViewportState
-
-    private let dotSpacing: CGFloat = 20
+    /// Distance between dots, in canvas units.
+    var dotSpacing: CGFloat = 20
     private let dotRadius: CGFloat = 1
     private let dotColor = Color(red: 0xc0/255, green: 0xc0/255, blue: 0xc0/255)
 

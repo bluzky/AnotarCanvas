@@ -17,6 +17,7 @@ public struct LineTool: CanvasTool {
 
     public let name: String = "Line"
     public let category: ToolCategory = .drawing
+    public var snapsToGuides: Bool { true }
     public let cursor: NSCursor = .crosshair
 
     /// Line supports stroke and label text

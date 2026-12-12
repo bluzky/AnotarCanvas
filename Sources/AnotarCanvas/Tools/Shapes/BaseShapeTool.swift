@@ -38,6 +38,8 @@ open class ShapeTool: CanvasTool {
         fatalError("Subclasses must override toolType")
     }
 
+    open var snapsToGuides: Bool { true }
+
     /// Shapes support stroke, fill, and shape-specific attributes (no label text)
     open var capabilities: Set<ToolCapability> {
         [.stroke, .fill, .shapeAttributes]

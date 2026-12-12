@@ -38,6 +38,9 @@ public struct SnapResult: Equatable, Sendable {
     public var offset: CGSize = .zero
     public var guides: [AlignmentGuide] = []
     public var spacings: [SpacingGuide] = []
+    /// Whether x / y snapped to a guide (false means the offset on that axis is zero).
+    public var snappedX = false
+    public var snappedY = false
 
     public init(offset: CGSize = .zero, guides: [AlignmentGuide] = [], spacings: [SpacingGuide] = []) {
         self.offset = offset
@@ -71,6 +74,8 @@ public enum SmartGuides {
         let y = choose(.horizontal, .vertical)
 
         var result = SnapResult(offset: CGSize(width: x?.0 ?? 0, height: y?.0 ?? 0))
+        result.snappedX = x != nil
+        result.snappedY = y != nil
         let snapped = moving.offsetBy(dx: result.offset.width, dy: result.offset.height)
         switch x?.1 {
         case .alignment: result.guides += guides(for: snapped, targets: targets, axis: .vertical)
@@ -83,6 +88,12 @@ public enum SmartGuides {
         case nil: break
         }
         return result
+    }
+
+    /// The nearest multiple of `spacing` to `value` (grid lines sit at multiples of the spacing).
+    public static func gridValue(_ value: CGFloat, spacing: CGFloat) -> CGFloat {
+        guard spacing > 0 else { return value }
+        return (value / spacing).rounded() * spacing
     }
 
     /// Snap a single coordinate (such as a dragged resize edge) to the closest

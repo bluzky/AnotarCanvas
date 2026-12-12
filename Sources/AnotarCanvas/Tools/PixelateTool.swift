@@ -17,6 +17,7 @@ public struct PixelateTool: CanvasTool {
     public let toolType: DrawingTool = .pixelate
     public let name: String = "Pixelate"
     public let category: ToolCategory = .annotation
+    public var snapsToGuides: Bool { true }
     public let cursor: NSCursor = .crosshair
 
     public var capabilities: Set<ToolCapability> { [] }

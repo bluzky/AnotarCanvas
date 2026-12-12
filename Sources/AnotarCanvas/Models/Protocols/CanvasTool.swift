@@ -58,6 +58,11 @@ public protocol CanvasTool {
     /// Used by SubToolbarView to dynamically show relevant attribute controls.
     var capabilities: Set<ToolCapability> { get }
 
+    /// Whether the canvas snaps this tool's drag start and end points to smart
+    /// guides and the grid before passing them in. For tools that draw from one
+    /// point to another (shapes, lines); leave false for freehand tools.
+    var snapsToGuides: Bool { get }
+
     /// Optional: Tool provides custom controls for the sub-toolbar
     /// Return nil if the tool has no custom attributes
     /// Tools can use this to display their own SwiftUI controls
@@ -103,6 +108,8 @@ public extension CanvasTool {
     var capabilities: Set<ToolCapability> {
         [.stroke, .fill, .labelText]
     }
+
+    var snapsToGuides: Bool { false }
 
     func handleClick(
         at point: CGPoint,

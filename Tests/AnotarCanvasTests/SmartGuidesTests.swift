@@ -180,3 +180,43 @@ struct SpacingGuidesTests {
         #expect(result.spacings.isEmpty)
     }
 }
+
+struct GridSnapTests {
+    @Test func roundsToNearestGridLine() {
+        #expect(SmartGuides.gridValue(29, spacing: 20) == 20)
+        #expect(SmartGuides.gridValue(31, spacing: 20) == 40)
+        #expect(SmartGuides.gridValue(-11, spacing: 20) == -20)
+        #expect(SmartGuides.gridValue(-9, spacing: 20) == 0)
+    }
+
+    @Test func zeroSpacingLeavesValueAlone() {
+        #expect(SmartGuides.gridValue(13, spacing: 0) == 13)
+    }
+
+    @Test func snapReportsWhichAxesSnapped() {
+        let target = CGRect(x: 100, y: 200, width: 80, height: 40)
+        let result = SmartGuides.snap(
+            moving: CGRect(x: 103, y: 0, width: 50, height: 50),     // x near 100, y nowhere near
+            against: [target], threshold: 6
+        )
+        #expect(result.snappedX)
+        #expect(!result.snappedY)
+    }
+}
+
+@MainActor
+struct ToolSnappingOptInTests {
+    @Test func pointToPointToolsSnap() {
+        #expect(RectangleTool().snapsToGuides)
+        #expect(OvalTool().snapsToGuides)
+        #expect(LineTool().snapsToGuides)
+        #expect(ArrowTool().snapsToGuides)
+        #expect(PixelateTool().snapsToGuides)
+    }
+
+    @Test func freehandAndClickToolsDoNotSnap() {
+        #expect(!PencilTool().snapsToGuides)
+        #expect(!HighlightTool().snapsToGuides)
+        #expect(!TextTool().snapsToGuides)
+    }
+}
