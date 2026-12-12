@@ -74,6 +74,44 @@ public enum SmartGuides {
         return result
     }
 
+    /// Snap a single coordinate (such as a dragged resize edge) to the closest
+    /// target line within `threshold`.
+    /// - Returns: the target line to snap to, or nil if none is close enough.
+    public static func snapValue(
+        _ value: CGFloat,
+        axis: AlignmentGuide.Axis,
+        against targets: [CGRect],
+        threshold: CGFloat
+    ) -> CGFloat? {
+        var best: CGFloat?
+        for target in targets {
+            for line in lines(of: target, axis: axis) {
+                let distance = abs(line - value)
+                if distance <= threshold, distance < abs((best ?? .infinity) - value) {
+                    best = line
+                }
+            }
+        }
+        return best
+    }
+
+    /// The guide for `line`, spanning `rect` and every target aligned to that line,
+    /// or nil if no target is aligned to it.
+    public static func guide(
+        at line: CGFloat,
+        axis: AlignmentGuide.Axis,
+        spanning rect: CGRect,
+        targets: [CGRect]
+    ) -> AlignmentGuide? {
+        let aligned = targets.filter { target in
+            lines(of: target, axis: axis).contains { abs($0 - line) < matchTolerance }
+        }
+        guard !aligned.isEmpty else { return nil }
+        let span = aligned.reduce(rect, { $0.union($1) })
+        let (start, end) = axis == .vertical ? (span.minY, span.maxY) : (span.minX, span.maxX)
+        return AlignmentGuide(axis: axis, position: line, start: start, end: end)
+    }
+
     /// Left/center/right for vertical guides, top/middle/bottom for horizontal ones.
     static func lines(of rect: CGRect, axis: AlignmentGuide.Axis) -> [CGFloat] {
         switch axis {
@@ -109,16 +147,8 @@ public enum SmartGuides {
         targets: [CGRect],
         axis: AlignmentGuide.Axis
     ) -> [AlignmentGuide] {
-        var guides: [AlignmentGuide] = []
-        for line in lines(of: snapped, axis: axis) {
-            let aligned = targets.filter { target in
-                lines(of: target, axis: axis).contains { abs($0 - line) < matchTolerance }
-            }
-            guard !aligned.isEmpty else { continue }
-            let span = aligned.reduce(snapped, { $0.union($1) })
-            let (start, end) = axis == .vertical ? (span.minY, span.maxY) : (span.minX, span.maxX)
-            guides.append(AlignmentGuide(axis: axis, position: line, start: start, end: end))
+        lines(of: snapped, axis: axis).compactMap { line in
+            guide(at: line, axis: axis, spanning: snapped, targets: targets)
         }
-        return guides
     }
 }

@@ -86,3 +86,28 @@ struct SmartGuidesTests {
         #expect(result == SnapResult())
     }
 }
+
+struct SmartGuidesValueTests {
+    let target = CGRect(x: 100, y: 200, width: 80, height: 40)   // x lines 100/140/180, y 200/220/240
+
+    @Test func snapsValueToClosestLine() {
+        #expect(SmartGuides.snapValue(183, axis: .vertical, against: [target], threshold: 6) == 180)
+        #expect(SmartGuides.snapValue(137, axis: .vertical, against: [target], threshold: 6) == 140)
+        #expect(SmartGuides.snapValue(218, axis: .horizontal, against: [target], threshold: 6) == 220)
+    }
+
+    @Test func valueOutsideThresholdDoesNotSnap() {
+        #expect(SmartGuides.snapValue(120, axis: .vertical, against: [target], threshold: 6) == nil)
+    }
+
+    @Test func guideAtAlignedLineSpansRectAndTarget() {
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 50)       // maxX 100 meets target minX
+        let guide = SmartGuides.guide(at: 100, axis: .vertical, spanning: rect, targets: [target])
+        #expect(guide == AlignmentGuide(axis: .vertical, position: 100, start: 0, end: 240))
+    }
+
+    @Test func noGuideWhenNothingAligned() {
+        let rect = CGRect(x: 0, y: 0, width: 50, height: 50)
+        #expect(SmartGuides.guide(at: 50, axis: .vertical, spanning: rect, targets: [target]) == nil)
+    }
+}
