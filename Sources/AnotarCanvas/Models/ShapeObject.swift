@@ -134,6 +134,7 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
         case fillColor, fillOpacity
         case text, textAttributes
         case svgPath, toolId, autoResizeHeight
+        case borderRadius
     }
 
     public init(from decoder: Decoder) throws {
@@ -156,6 +157,8 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
         svgPath = try container.decode(String.self, forKey: .svgPath)
         toolId = try container.decode(String.self, forKey: .toolId)
         autoResizeHeight = try container.decodeIfPresent(Bool.self, forKey: .autoResizeHeight) ?? false
+        // Older files have no radius: square corners
+        borderRadius = try container.decodeIfPresent(CGFloat.self, forKey: .borderRadius) ?? 0
         isEditing = false
     }
 
@@ -177,6 +180,9 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
         try container.encode(svgPath, forKey: .svgPath)
         try container.encode(toolId, forKey: .toolId)
         try container.encode(autoResizeHeight, forKey: .autoResizeHeight)
+        if borderRadius > 0 {
+            try container.encode(borderRadius, forKey: .borderRadius)
+        }
     }
 
     // MARK: - Path Helper
@@ -200,6 +206,13 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
     /// Results are cached in a static NSCache to avoid re-parsing the SVG string
     /// on every hit-test or render call.
     public func cgPath(in rect: CGRect) -> CGPath {
+        // Rounded rectangle: a fixed corner radius that doesn't scale with the
+        // shape, capped so opposite corners never overlap
+        if supportsBorderRadius, borderRadius > 0 {
+            let radius = min(borderRadius, rect.width / 2, rect.height / 2)
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        }
+
         let cacheKey = ShapePathCacheKey(svgPath: svgPath, rect: rect)
         if let cached = cgPathCache.object(forKey: cacheKey) {
             return cached
@@ -234,8 +247,11 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
 
     // MARK: - Copy
 
+    /// Shapes whose corners can be rounded via `borderRadius`
+    public var supportsBorderRadius: Bool { toolId == "rectangle" }
+
     public func copied(newId: UUID, zIndex: Int, offset: CGPoint) -> ShapeObject {
-        ShapeObject(
+        var copy = ShapeObject(
             id: newId,
             position: CGPoint(x: position.x + offset.x, y: position.y + offset.y),
             size: size,
@@ -254,6 +270,8 @@ public struct ShapeObject: CanvasObject, TextContentObject, StrokableObject, Fil
             isLocked: false,
             zIndex: zIndex
         )
+        copy.borderRadius = borderRadius
+        return copy
     }
 
     // MARK: - CanvasObject
@@ -351,8 +369,9 @@ extension ShapeObject: CustomizableObject {
     public func getCustomAttributes() -> [String: Any] {
         var attrs: [String: Any] = [:]
 
-        // Only include borderRadius if it's non-zero
-        if borderRadius > 0 {
+        // Always reported for shapes that support it, so a selection of square
+        // rectangles reads as radius 0 rather than looking like mixed values
+        if supportsBorderRadius {
             attrs["borderRadius"] = borderRadius
         }
 

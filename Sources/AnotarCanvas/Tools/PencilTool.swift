@@ -68,7 +68,7 @@ public struct PencilTool: CanvasTool {
         let strokeStyle = attrs["strokeStyle"] as? StrokeStyleType ?? .solid
 
         let preview = PencilObject(
-            points: pts,
+            points: PencilObject.smoothedPoints(pts),
             strokeColor: strokeColor,
             strokeWidth: strokeWidth,
             strokeStyle: strokeStyle
@@ -138,7 +138,7 @@ public struct PencilTool: CanvasTool {
         let strokeStyle = attrs["strokeStyle"] as? StrokeStyleType ?? .solid
 
         let pencil = PencilObject(
-            points: pts,
+            points: PencilObject.smoothedPoints(pts),
             strokeColor: strokeColor,
             strokeWidth: strokeWidth,
             strokeStyle: strokeStyle

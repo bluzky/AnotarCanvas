@@ -244,6 +244,36 @@ private extension PencilObject {
     }
 }
 
+// MARK: - Point Smoothing
+
+extension PencilObject {
+
+    /// Smooths a raw point list by averaging each interior point with its
+    /// neighbors ([1,2,1]/4 kernel), leaving the endpoints fixed so the
+    /// stroke still starts/ends exactly where the user touched down/up.
+    /// This removes hand-jitter noise that Catmull-Rom curve fitting alone
+    /// preserves (it interpolates through every sampled point, including
+    /// jittery ones).
+    public static func smoothedPoints(_ pts: [CGPoint], passes: Int = 2) -> [CGPoint] {
+        guard pts.count > 2 else { return pts }
+        var result = pts
+        for _ in 0..<passes {
+            var next = result
+            for i in 1..<(result.count - 1) {
+                let prev = result[i - 1]
+                let curr = result[i]
+                let nxt = result[i + 1]
+                next[i] = CGPoint(
+                    x: (prev.x + 2 * curr.x + nxt.x) / 4,
+                    y: (prev.y + 2 * curr.y + nxt.y) / 4
+                )
+            }
+            result = next
+        }
+        return result
+    }
+}
+
 // MARK: - Catmull-Rom Path Builder
 
 extension PencilObject {

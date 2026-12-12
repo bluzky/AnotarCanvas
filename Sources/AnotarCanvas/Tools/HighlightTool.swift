@@ -23,7 +23,7 @@ public struct HighlightTool: CanvasTool {
         []
     }
 
-    /// Fixed highlight stroke width
+    /// Default highlight stroke width (overridable via the "strokeWidth" attribute)
     public static let strokeWidth: CGFloat = 20
 
     /// Fixed highlight opacity
@@ -61,17 +61,19 @@ public struct HighlightTool: CanvasTool {
 
         let attrs = viewModel.currentToolAttributes
         let strokeColor = attrs["strokeColor"] as? Color ?? .yellow
+        let strokeWidth = attrs["strokeWidth"] as? CGFloat ?? Self.strokeWidth
 
         let preview = HighlightObject(
             points: pts,
-            strokeColor: strokeColor
+            strokeColor: strokeColor,
+            strokeWidth: strokeWidth
         )
 
         return AnyView(
             preview.smoothPath()
                 .stroke(
                     strokeColor.opacity(Self.strokeOpacity),
-                    style: StrokeStyle(lineWidth: Self.strokeWidth, lineCap: .round, lineJoin: .round)
+                    style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round)
                 )
         )
     }
@@ -127,10 +129,12 @@ public struct HighlightTool: CanvasTool {
 
         let attrs = viewModel.currentToolAttributes
         let strokeColor = attrs["strokeColor"] as? Color ?? .yellow
+        let strokeWidth = attrs["strokeWidth"] as? CGFloat ?? Self.strokeWidth
 
         let highlight = HighlightObject(
             points: pts,
-            strokeColor: strokeColor
+            strokeColor: strokeColor,
+            strokeWidth: strokeWidth
         )
         viewModel.addObject(highlight)
     }

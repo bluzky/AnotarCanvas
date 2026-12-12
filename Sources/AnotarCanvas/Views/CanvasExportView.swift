@@ -82,9 +82,12 @@ struct ExportShapeObjectView: View {
             object.path(in: shapeRect)
                 .fill(object.fillColor.opacity(object.fillOpacity))
                 .frame(width: object.size.width, height: height)
-            object.path(in: shapeRect)
-                .stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
-                .frame(width: object.size.width, height: height)
+            // Width 0 means no outline (Core Graphics would draw a hairline)
+            if object.hasStroke {
+                object.path(in: shapeRect)
+                    .stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
+                    .frame(width: object.size.width, height: height)
+            }
 
             if !object.text.isEmpty {
                 Text(object.text)
@@ -289,7 +292,12 @@ struct ExportTextObjectView: View {
             .font(object.textAttributes.font)
             .foregroundColor(object.color)
             .fixedSize()
-            .padding(4)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(object.textAttributes.background ?? Color.clear)
+            )
             .rotationEffect(.radians(object.rotation))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .offset(x: object.position.x, y: object.position.y)

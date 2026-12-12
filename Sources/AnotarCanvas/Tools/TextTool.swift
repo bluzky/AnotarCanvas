@@ -63,10 +63,11 @@ public struct TextTool: CanvasTool {
             let attrs = viewModel.currentToolAttributes
 
             let textColor = attrs["textColor"] as? Color ?? .black
+            let backgroundColor = attrs[ObjectAttributes.textBackgroundColor] as? Color
             let fontSize = attrs["fontSize"] as? CGFloat ?? 16.0
             let fontFamily = attrs["fontFamily"] as? String ?? "System"
 
-            let newObj = TextObject(
+            var newObj = TextObject(
                 position: CGPoint(x: point.x - 4, y: point.y - 10),
                 text: "",
                 fontSize: fontSize,
@@ -74,6 +75,7 @@ public struct TextTool: CanvasTool {
                 color: textColor,
                 isEditing: true
             )
+            newObj.textAttributes.background = backgroundColor
             let newId = viewModel.addObject(newObj)
             viewModel.startEditing(objectId: newId)
         }

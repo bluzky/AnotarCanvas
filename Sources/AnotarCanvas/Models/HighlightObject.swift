@@ -81,6 +81,7 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
         id: UUID = UUID(),
         points: [CGPoint],
         strokeColor: Color = .yellow,
+        strokeWidth: CGFloat = HighlightTool.strokeWidth,
         rotation: CGFloat = 0,
         isLocked: Bool = false,
         zIndex: Int = 0
@@ -88,7 +89,7 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
         self.id = id
         self.points = points
         self.strokeColor = strokeColor
-        self.strokeWidth = HighlightTool.strokeWidth
+        self.strokeWidth = strokeWidth
         self.strokeStyle = .solid
         self.rotation = rotation
         self.isLocked = isLocked
@@ -99,7 +100,7 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
 
     private enum CodingKeys: String, CodingKey {
         case id, points, rotation, isLocked, zIndex
-        case strokeColor
+        case strokeColor, strokeWidth
     }
 
     public init(from decoder: Decoder) throws {
@@ -111,7 +112,8 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
         zIndex = try container.decodeIfPresent(Int.self, forKey: .zIndex) ?? 0
         let codableStroke = try container.decode(CodableColor.self, forKey: .strokeColor)
         strokeColor = codableStroke.color
-        strokeWidth = HighlightTool.strokeWidth
+        // Older files have no width: they were all drawn at the default
+        strokeWidth = try container.decodeIfPresent(CGFloat.self, forKey: .strokeWidth) ?? HighlightTool.strokeWidth
         strokeStyle = .solid
     }
 
@@ -123,6 +125,7 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
         try container.encode(isLocked, forKey: .isLocked)
         try container.encode(zIndex, forKey: .zIndex)
         try container.encode(CodableColor(strokeColor), forKey: .strokeColor)
+        try container.encode(strokeWidth, forKey: .strokeWidth)
     }
 
     // MARK: - Copy
@@ -133,6 +136,7 @@ public struct HighlightObject: CanvasObject, StrokableObject, CopyableCanvasObje
             id: newId,
             points: offsetPoints,
             strokeColor: strokeColor,
+            strokeWidth: strokeWidth,
             rotation: rotation,
             isLocked: false,
             zIndex: zIndex

@@ -33,6 +33,14 @@ struct TextObjectView: View {
         return font
     }
 
+    private var textBackground: Color {
+        object.textAttributes.background ?? Color.white.opacity(0.01)
+    }
+
+    private var editingBackground: Color {
+        object.textAttributes.background ?? Color.white.opacity(0.95)
+    }
+
     var body: some View {
         Group {
             if object.isEditing {
@@ -52,7 +60,7 @@ struct TextObjectView: View {
                     maxWidth: object.width.map { $0 * scale }
                 )
                 .id(object.id) // Keep same view instance while editing
-                .background(Color.white.opacity(0.95))
+                .background(editingBackground)
                 .cornerRadius(4 * scale)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4 * scale)
@@ -64,10 +72,11 @@ struct TextObjectView: View {
                     .font(scaledFont)
                     .foregroundColor(object.text.isEmpty ? object.color.opacity(0.5) : object.color)
                     .multilineTextAlignment(object.textAttributes.horizontalAlignment.swiftUIAlignment)
-                    .padding(4 * scale)
+                    .padding(.horizontal, 8 * scale)
+                    .padding(.vertical, 4 * scale)
                     .background(
                         RoundedRectangle(cornerRadius: 4 * scale)
-                            .fill(Color.white.opacity(0.01))
+                            .fill(textBackground)
                     )
                     .scaleEffect(1.0 / scale, anchor: .topLeading)
                 if let w = object.width {

@@ -117,6 +117,9 @@ public struct TextAttributes: Codable, Hashable {
     /// Text color
     public var textColor: CodableColor
 
+    /// Optional background color behind text
+    public var backgroundColor: CodableColor?
+
     /// Horizontal text alignment within container
     public var horizontalAlignment: HorizontalTextAlignment
 
@@ -131,6 +134,7 @@ public struct TextAttributes: Codable, Hashable {
             fontWeight: .regular,
             isItalic: false,
             textColor: CodableColor(.black),
+            backgroundColor: nil,
             horizontalAlignment: .leading,
             verticalAlignment: .center
         )
@@ -143,6 +147,7 @@ public struct TextAttributes: Codable, Hashable {
         fontWeight: FontWeight = .regular,
         isItalic: Bool = false,
         textColor: CodableColor = CodableColor(.black),
+        backgroundColor: CodableColor? = nil,
         horizontalAlignment: HorizontalTextAlignment = .leading,
         verticalAlignment: VerticalTextAlignment = .center
     ) {
@@ -151,6 +156,7 @@ public struct TextAttributes: Codable, Hashable {
         self.fontWeight = fontWeight
         self.isItalic = isItalic
         self.textColor = textColor
+        self.backgroundColor = backgroundColor
         self.horizontalAlignment = horizontalAlignment
         self.verticalAlignment = verticalAlignment
     }
@@ -176,6 +182,12 @@ public struct TextAttributes: Codable, Hashable {
     public var color: Color {
         get { textColor.color }
         set { textColor = CodableColor(newValue) }
+    }
+
+    /// Returns the SwiftUI Color for the optional text background
+    public var background: Color? {
+        get { backgroundColor?.color }
+        set { backgroundColor = newValue.map(CodableColor.init) }
     }
 }
 

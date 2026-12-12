@@ -20,9 +20,12 @@ struct ShapeObjectView: View {
             object.path(in: shapeRect)
                 .fill(object.fillColor.opacity(object.fillOpacity))
                 .frame(width: object.size.width, height: effectiveHeight)
-            object.path(in: shapeRect)
-                .stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
-                .frame(width: object.size.width, height: effectiveHeight)
+            // Width 0 means no outline (Core Graphics would draw a hairline)
+            if object.hasStroke {
+                object.path(in: shapeRect)
+                    .stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
+                    .frame(width: object.size.width, height: effectiveHeight)
+            }
 
             // Text content (aligned inside shape)
             if object.isEditing {

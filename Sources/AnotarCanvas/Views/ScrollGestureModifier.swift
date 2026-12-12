@@ -32,7 +32,8 @@ class ScrollCaptureNSView: NSView {
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             guard let self = self,
                   let window = self.window,
-                  event.window == window else {
+                  event.window == window,
+                  !CanvasScrollBlockerNSView.blocks(event) else {
                 return event
             }
 
@@ -43,9 +44,11 @@ class ScrollCaptureNSView: NSView {
                 return event
             }
 
+            // Mouse wheels report lines, not points: scale a notch to roughly a line of text
+            let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
             let delta = CGPoint(
-                x: event.scrollingDeltaX,
-                y: event.scrollingDeltaY
+                x: event.scrollingDeltaX * unit,
+                y: event.scrollingDeltaY * unit
             )
             self.onScroll?(delta)
             return event
@@ -55,7 +58,8 @@ class ScrollCaptureNSView: NSView {
         magnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { [weak self] event in
             guard let self = self,
                   let window = self.window,
-                  event.window == window else {
+                  event.window == window,
+                  !CanvasScrollBlockerNSView.blocks(event) else {
                 return event
             }
 
