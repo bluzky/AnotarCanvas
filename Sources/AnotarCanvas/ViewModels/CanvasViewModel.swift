@@ -76,6 +76,15 @@ public class CanvasViewModel: ObservableObject {
     /// Whether to show the grid background. Set to `false` for overlay/transparent usage.
     @Published public var showGrid: Bool = true
 
+    // MARK: - Smart Guides
+
+    /// Whether moving objects snap to other objects' edges and centers.
+    /// Holding ⌘ while dragging turns snapping off for that drag.
+    public var smartGuidesEnabled: Bool = true
+
+    /// Guides to draw while a move is snapping (canvas coordinates). Empty when idle.
+    @Published public var alignmentGuides: [AlignmentGuide] = []
+
     // MARK: - Unified Object Storage
 
     /// Primary storage for all canvas objects, sorted by zIndex
