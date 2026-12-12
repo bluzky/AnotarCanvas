@@ -15,6 +15,15 @@ private enum InteractionConstants {
     static let doubleClickTime: TimeInterval = 0.3
     static let doubleClickDistance: CGFloat = 10
     static let dragStartThreshold: CGFloat = 5
+    /// Smart guide snap distance, in screen points.
+    static let snapThreshold: CGFloat = 6
+}
+
+/// A drag point after snapping, with the smart guide lines it snapped to (if any).
+private struct SnappedPoint {
+    var point: CGPoint
+    var lineX: CGFloat?
+    var lineY: CGFloat?
 }
 
 public struct CanvasView: View {
@@ -55,6 +64,14 @@ public struct CanvasView: View {
     @State private var draggingControlPointIndex: Int?
     @State private var draggingControlPointObjectId: UUID?
 
+    // Smart guide state for moves (captured at move start)
+    @State private var moveStartBounds: CGRect?
+    @State private var snapCandidates: [CGRect] = []
+    @State private var appliedTranslation: CGSize = .zero
+    // Snapped drag points for tools that opt into snapping (shapes, lines)
+    @State private var drawStart: SnappedPoint?
+    @State private var drawEnd: CGPoint?
+
     // Current hover position (screen coordinates, relative to CanvasView)
     @State private var currentHoverLocation: CGPoint?
 
@@ -63,7 +80,7 @@ public struct CanvasView: View {
             ZStack {
                 // Infinite canvas background with dot grid
                 if viewModel.showGrid {
-                    InfiniteGridView(viewport: viewModel.viewport)
+                    InfiniteGridView(viewport: viewModel.viewport, dotSpacing: viewModel.gridSpacing)
                 }
 
                 // Canvas content with viewport transform
@@ -115,6 +132,15 @@ public struct CanvasView: View {
                    let start = marqueeStart,
                    let end = marqueeEnd {
                     MarqueeView(startPoint: start, currentPoint: end)
+                }
+
+                // Smart alignment guides while moving (not affected by viewport transform)
+                if !viewModel.alignmentGuides.isEmpty || !viewModel.spacingGuides.isEmpty {
+                    AlignmentGuidesView(
+                        guides: viewModel.alignmentGuides,
+                        spacings: viewModel.spacingGuides,
+                        viewport: viewModel.viewport
+                    )
                 }
             }
             .clipped()
@@ -290,9 +316,17 @@ public struct CanvasView: View {
         // Select and hand tool gesture logic runs inline; all other tools delegate to registry.
         if viewModel.selectedTool != .select && viewModel.selectedTool != .hand {
             if let tool = toolRegistry.tool(for: viewModel.selectedTool) {
+                var (start, current) = (canvasStart, canvasLocation)
+                if tool.snapsToGuides {
+                    let screenDistance = hypot(
+                        value.location.x - value.startLocation.x,
+                        value.location.y - value.startLocation.y
+                    )
+                    (start, current) = snapDrawPoints(start: start, current: current, screenDistance: screenDistance)
+                }
                 tool.handleDragChanged(
-                    start: canvasStart,
-                    current: canvasLocation,
+                    start: start,
+                    current: current,
                     viewModel: viewModel
                 )
             } else {
@@ -315,6 +349,7 @@ public struct CanvasView: View {
                     if !viewModel.isSelected(lineId) {
                         viewModel.selectObjectOnly(id: lineId)
                     }
+                    captureSnapCandidates()   // the line is selected, so it's left out
                     lastDragLocation = canvasLocation
                 }
                 // Then check if we started drag on a selection box handle (skip for line-only selections)
@@ -328,6 +363,7 @@ public struct CanvasView: View {
                             activeHandleZone = .move
                             draggedObjectId = viewModel.selectedIds.first
                             lastDragLocation = canvasLocation
+                            beginMove()
                             break
                         }
                         // Start resize
@@ -342,6 +378,7 @@ public struct CanvasView: View {
                             initialObjectFrames[obj.id] = obj.boundingBox()
                             initialObjectRotations[obj.id] = obj.rotation
                         }
+                        captureSnapCandidates()
                         lastDragLocation = canvasLocation
                         cursorForHitZone(hitZone).set()
                     case .rotation:
@@ -365,13 +402,7 @@ public struct CanvasView: View {
                         // Start moving via selection box interior
                         draggedObjectId = viewModel.selectedIds.first
                         lastDragLocation = canvasLocation
-                        // Capture initial state for undo
-                        initialObjectFrames = [:]
-                        initialObjectRotations = [:]
-                        for obj in viewModel.selectedObjects {
-                            initialObjectFrames[obj.id] = obj.boundingBox()
-                            initialObjectRotations[obj.id] = obj.rotation
-                        }
+                        beginMove()
                     }
                 } else if let objectId = viewModel.selectObject(at: canvasStart) {
                     // Dragging an object
@@ -383,13 +414,7 @@ public struct CanvasView: View {
                         viewModel.selectObjectOnly(id: objectId)
                     }
 
-                    // Capture initial state for undo
-                    initialObjectFrames = [:]
-                    initialObjectRotations = [:]
-                    for obj in viewModel.selectedObjects {
-                        initialObjectFrames[obj.id] = obj.boundingBox()
-                        initialObjectRotations[obj.id] = obj.rotation
-                    }
+                    beginMove()
                 } else {
                     // Started drag in empty space - begin marquee selection
                     isMarqueeSelecting = true
@@ -402,13 +427,24 @@ public struct CanvasView: View {
             if let cpIndex = draggingControlPointIndex,
                let objId = draggingControlPointObjectId {
                 let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                let screenDistance = hypot(
+                    value.location.x - value.startLocation.x,
+                    value.location.y - value.startLocation.y
+                )
+                // Shift constrains the angle instead, so it takes precedence over snapping
+                let snapped: SnappedPoint? = !shiftHeld && isSnapping(screenDistance: screenDistance)
+                    ? snapPoint(canvasLocation)
+                    : nil
+                viewModel.setSnapGuides(snapped.map {
+                    edgeGuides(lineXs: [$0.lineX], lineYs: [$0.lineY], bounds: CGRect(origin: $0.point, size: .zero))
+                } ?? [])
                 viewModel.updateObject(withId: objId, as: LineObject.self) { line in
                     let newPoint: CGPoint
                     if shiftHeld {
                         let anchor = cpIndex == 0 ? line.endPoint : line.startPoint
                         newPoint = constrainToAngle(from: anchor, to: canvasLocation)
                     } else {
-                        newPoint = canvasLocation
+                        newPoint = snapped?.point ?? canvasLocation
                     }
                     if cpIndex == 0 {
                         line.startPoint = newPoint
@@ -424,7 +460,16 @@ public struct CanvasView: View {
                 switch handleZone {
                 case .corner, .edge:
                     if let anchor = resizeAnchor {
-                        handleResize(zone: handleZone, canvasLocation: canvasLocation, anchor: anchor)
+                        let screenDistance = hypot(
+                            value.location.x - value.startLocation.x,
+                            value.location.y - value.startLocation.y
+                        )
+                        resizeWithSnapping(
+                            zone: handleZone,
+                            canvasLocation: canvasLocation,
+                            anchor: anchor,
+                            screenDistance: screenDistance
+                        )
                     }
                     return
                 case .rotation:
@@ -455,15 +500,48 @@ public struct CanvasView: View {
             }
 
             // Handle object dragging (move all selected objects)
-            if let _ = draggedObjectId, let lastLocation = lastDragLocation {
-                // Calculate offset in canvas coordinates (accounting for zoom)
-                let offset = CGSize(
-                    width: canvasLocation.x - lastLocation.x,
-                    height: canvasLocation.y - lastLocation.y
+            if draggedObjectId != nil {
+                // Work from the total translation since drag start, so snapping never accumulates
+                var translation = CGSize(
+                    width: canvasLocation.x - canvasStart.x,
+                    height: canvasLocation.y - canvasStart.y
                 )
+                let screenDistance = hypot(
+                    value.location.x - value.startLocation.x,
+                    value.location.y - value.startLocation.y
+                )
+                if isSnapping(screenDistance: screenDistance), let bounds = moveStartBounds {
+                    let moving = bounds.offsetBy(dx: translation.width, dy: translation.height)
+                    let snap = viewModel.smartGuidesEnabled
+                        ? SmartGuides.snap(
+                            moving: moving,
+                            against: snapCandidates,
+                            threshold: InteractionConstants.snapThreshold / viewModel.viewport.scale
+                        )
+                        : SnapResult()
+                    translation.width += snap.offset.width
+                    translation.height += snap.offset.height
+                    // Grid snapping moves the top-left corner onto the grid, on axes no guide caught
+                    if viewModel.snapToGrid {
+                        let spacing = viewModel.gridSpacing
+                        if !snap.snappedX {
+                            translation.width += SmartGuides.gridValue(moving.minX, spacing: spacing) - moving.minX
+                        }
+                        if !snap.snappedY {
+                            translation.height += SmartGuides.gridValue(moving.minY, spacing: spacing) - moving.minY
+                        }
+                    }
+                    viewModel.setSnapGuides(snap.guides, spacings: snap.spacings)
+                } else {
+                    viewModel.setSnapGuides([])
+                }
 
-                // Move all selected objects
-                viewModel.moveSelectedObjects(by: offset)
+                // Move all selected objects by what hasn't been applied yet
+                viewModel.moveSelectedObjects(by: CGSize(
+                    width: translation.width - appliedTranslation.width,
+                    height: translation.height - appliedTranslation.height
+                ))
+                appliedTranslation = translation
                 lastDragLocation = canvasLocation
             }
 
@@ -651,6 +729,156 @@ public struct CanvasView: View {
         )
     }
 
+    /// Capture undo state and smart-guide inputs when a move starts.
+    private func beginMove() {
+        initialObjectFrames = [:]
+        initialObjectRotations = [:]
+        for obj in viewModel.selectedObjects {
+            initialObjectFrames[obj.id] = obj.boundingBox()
+            initialObjectRotations[obj.id] = obj.rotation
+        }
+
+        // Locked objects don't move, so they don't count toward the moving bounds
+        moveStartBounds = viewModel.selectedObjects
+            .filter { !$0.isLocked }
+            .map { $0.boundingBox() }
+            .reduce(nil) { $0?.union($1) ?? $1 }
+
+        captureSnapCandidates()
+        appliedTranslation = .zero
+    }
+
+    /// Bounding boxes of objects near the visible area, to snap against.
+    /// - Parameter excludingSelection: leave out selected objects (they're the ones moving).
+    private func captureSnapCandidates(excludingSelection: Bool = true) {
+        let size = viewModel.canvasSize
+        let topLeft = viewModel.viewport.screenToCanvas(.zero)
+        let bottomRight = viewModel.viewport.screenToCanvas(CGPoint(x: size.width, y: size.height))
+        let margin = 200 / viewModel.viewport.scale
+        let nearby = CGRect(
+            x: topLeft.x, y: topLeft.y,
+            width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y
+        ).insetBy(dx: -margin, dy: -margin)
+        snapCandidates = viewModel.objects
+            .filter { !(excludingSelection && viewModel.isSelected($0.id)) }
+            .map { $0.boundingBox() }
+            .filter { size == .zero || $0.intersects(nearby) }
+    }
+
+    /// Whether any snapping (smart guides or grid) is on, and ⌘ isn't held to skip it.
+    private var snappingAllowed: Bool {
+        (viewModel.smartGuidesEnabled || viewModel.snapToGrid)
+            && !NSEvent.modifierFlags.contains(.command)
+    }
+
+    /// Whether the current drag should snap: snapping is allowed and the drag has
+    /// gone far enough that a plain click never makes anything jump.
+    private func isSnapping(screenDistance: CGFloat) -> Bool {
+        snappingAllowed && screenDistance >= InteractionConstants.dragStartThreshold
+    }
+
+    /// Snap a point on the chosen axes: to a smart guide line if one is close,
+    /// otherwise to the grid if grid snapping is on.
+    private func snapPoint(_ point: CGPoint, x snapX: Bool = true, y snapY: Bool = true) -> SnappedPoint {
+        let threshold = InteractionConstants.snapThreshold / viewModel.viewport.scale
+        let spacing = viewModel.gridSpacing
+        var result = SnappedPoint(point: point)
+
+        func snap(_ value: CGFloat, axis: AlignmentGuide.Axis) -> (CGFloat, guideLine: CGFloat?) {
+            if viewModel.smartGuidesEnabled,
+               let line = SmartGuides.snapValue(value, axis: axis, against: snapCandidates, threshold: threshold) {
+                return (line, line)
+            }
+            if viewModel.snapToGrid { return (SmartGuides.gridValue(value, spacing: spacing), nil) }
+            return (value, nil)
+        }
+        if snapX { (result.point.x, result.lineX) = snap(point.x, axis: .vertical) }
+        if snapY { (result.point.y, result.lineY) = snap(point.y, axis: .horizontal) }
+        return result
+    }
+
+    /// Guides for snapped lines that an edge of `bounds` really landed on
+    /// (a minimum size or constraint can stop it short).
+    private func edgeGuides(lineXs: [CGFloat?], lineYs: [CGFloat?], bounds: CGRect) -> [AlignmentGuide] {
+        let tolerance = SmartGuides.matchTolerance
+        var guides: [AlignmentGuide] = []
+        for x in Set(lineXs.compactMap { $0 })
+        where abs(bounds.minX - x) < tolerance || abs(bounds.maxX - x) < tolerance {
+            if let guide = SmartGuides.guide(at: x, axis: .vertical, spanning: bounds, targets: snapCandidates) {
+                guides.append(guide)
+            }
+        }
+        for y in Set(lineYs.compactMap { $0 })
+        where abs(bounds.minY - y) < tolerance || abs(bounds.maxY - y) < tolerance {
+            if let guide = SmartGuides.guide(at: y, axis: .horizontal, spanning: bounds, targets: snapCandidates) {
+                guides.append(guide)
+            }
+        }
+        return guides
+    }
+
+    /// Resize, snapping the dragged edge(s) to smart guides or the grid.
+    ///
+    /// Snapping is skipped for rotated selections (their edges aren't axis-aligned)
+    /// and for Shift aspect-locked resizes (snapping one edge would distort the other).
+    private func resizeWithSnapping(
+        zone: SelectionBox.HitZone,
+        canvasLocation: CGPoint,
+        anchor: CGPoint,
+        screenDistance: CGFloat
+    ) {
+        let snapX: Bool, snapY: Bool
+        switch zone {
+        case .corner: (snapX, snapY) = (true, true)
+        case .edge(.left), .edge(.right): (snapX, snapY) = (true, false)
+        case .edge(.top), .edge(.bottom): (snapX, snapY) = (false, true)
+        default: (snapX, snapY) = (false, false)
+        }
+
+        var aspectLocked = false
+        if case .corner = zone, NSEvent.modifierFlags.contains(.shift) { aspectLocked = true }
+        guard isSnapping(screenDistance: screenDistance), initialRotation == 0, !aspectLocked else {
+            handleResize(zone: zone, canvasLocation: canvasLocation, anchor: anchor)
+            viewModel.setSnapGuides([])
+            return
+        }
+
+        let snapped = snapPoint(canvasLocation, x: snapX, y: snapY)
+        handleResize(zone: zone, canvasLocation: snapped.point, anchor: anchor)
+
+        let bounds = viewModel.selectedObjects.map { $0.boundingBox() }.reduce(nil) { $0?.union($1) ?? $1 }
+        viewModel.setSnapGuides(bounds.map {
+            edgeGuides(lineXs: [snapped.lineX], lineYs: [snapped.lineY], bounds: $0)
+        } ?? [])
+    }
+
+    /// Snap a drawing tool's start and end points, remembering them for drag end.
+    /// - Returns: the points to pass to the tool.
+    private func snapDrawPoints(start: CGPoint, current: CGPoint, screenDistance: CGFloat) -> (CGPoint, CGPoint) {
+        if drawStart == nil {
+            captureSnapCandidates(excludingSelection: false)
+            drawStart = snappingAllowed ? snapPoint(start) : SnappedPoint(point: start)
+        }
+        guard let startPoint = drawStart else { return (start, current) }
+
+        // Shift constrains the end (square shapes, 45° lines), so leave it unsnapped
+        let end = isSnapping(screenDistance: screenDistance) && !NSEvent.modifierFlags.contains(.shift)
+            ? snapPoint(current)
+            : SnappedPoint(point: current)
+        drawEnd = end.point
+
+        let bounds = CGRect(
+            x: min(startPoint.point.x, end.point.x), y: min(startPoint.point.y, end.point.y),
+            width: abs(end.point.x - startPoint.point.x), height: abs(end.point.y - startPoint.point.y)
+        )
+        viewModel.setSnapGuides(edgeGuides(
+            lineXs: [startPoint.lineX, end.lineX],
+            lineYs: [startPoint.lineY, end.lineY],
+            bounds: bounds
+        ))
+        return (startPoint.point, end.point)
+    }
+
     private func handleDragEnded(_ value: DragGesture.Value) {
         // Handle hand tool panning end
         if viewModel.selectedTool == .hand {
@@ -708,11 +936,11 @@ public struct CanvasView: View {
         } else if viewModel.selectedTool != .select && viewModel.selectedTool != .hand {
             // Delegate drag-end to registered tool (not select/pan — those are handled inline)
             if let tool = toolRegistry.tool(for: viewModel.selectedTool) {
-                let start = viewModel.dragStartPoint ?? canvasStart
+                let start = drawStart?.point ?? viewModel.dragStartPoint ?? canvasStart
                 let shiftHeld = NSEvent.modifierFlags.contains(.shift)
                 tool.handleDragEnded(
                     start: start,
-                    end: canvasLocation,
+                    end: drawEnd ?? canvasLocation,
                     viewModel: viewModel,
                     shiftHeld: shiftHeld
                 )
@@ -758,6 +986,12 @@ public struct CanvasView: View {
         resizeAnchor = nil
         draggingControlPointIndex = nil
         draggingControlPointObjectId = nil
+        moveStartBounds = nil
+        snapCandidates = []
+        appliedTranslation = .zero
+        drawStart = nil
+        drawEnd = nil
+        viewModel.setSnapGuides([])
         initialObjectFrames = [:]
         initialRotation = 0
         rotationStartAngle = 0

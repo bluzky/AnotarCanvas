@@ -17,6 +17,7 @@ public struct ArrowTool: CanvasTool {
 
     public let name: String = "Arrow"
     public let category: ToolCategory = .drawing
+    public var snapsToGuides: Bool { true }
     public let cursor: NSCursor = .crosshair
 
     /// Arrow supports stroke, label text, and arrowhead controls

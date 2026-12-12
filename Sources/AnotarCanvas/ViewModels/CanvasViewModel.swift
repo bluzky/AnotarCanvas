@@ -76,6 +76,31 @@ public class CanvasViewModel: ObservableObject {
     /// Whether to show the grid background. Set to `false` for overlay/transparent usage.
     @Published public var showGrid: Bool = true
 
+    // MARK: - Smart Guides
+
+    /// Whether moving objects snap to other objects' edges and centers.
+    /// Holding ⌘ while dragging turns snapping off for that drag.
+    public var smartGuidesEnabled: Bool = true
+
+    /// Whether moves, resizes and drawing snap to the grid. Smart guides take
+    /// precedence on an axis when both apply. Holding ⌘ turns this off too.
+    public var snapToGrid: Bool = false
+
+    /// Grid spacing in canvas units, shared by the dot grid and grid snapping.
+    @Published public var gridSpacing: CGFloat = 20
+
+    /// Guides to draw while a move is snapping (canvas coordinates). Empty when idle.
+    @Published public var alignmentGuides: [AlignmentGuide] = []
+
+    /// Equal-spacing markers to draw while a move is snapping. Empty when idle.
+    @Published public var spacingGuides: [SpacingGuide] = []
+
+    /// Show the given guides, publishing only when they change.
+    public func setSnapGuides(_ guides: [AlignmentGuide], spacings: [SpacingGuide] = []) {
+        if alignmentGuides != guides { alignmentGuides = guides }
+        if spacingGuides != spacings { spacingGuides = spacings }
+    }
+
     // MARK: - Unified Object Storage
 
     /// Primary storage for all canvas objects, sorted by zIndex
