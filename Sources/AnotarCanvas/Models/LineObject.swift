@@ -52,6 +52,26 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
     public var startArrowHead: ArrowHead = .none
     public var endArrowHead: ArrowHead = .none
 
+    // MARK: - Routing & Bindings
+
+    /// Straight, curved or elbow (orthogonal)
+    public var routing: LineRouting = .straight
+
+    /// Object the start point is attached to; the start follows it when it moves
+    public var startBinding: ConnectorBinding?
+
+    /// Object the end point is attached to
+    public var endBinding: ConnectorBinding?
+
+    /// Offset of the user-dragged bend handle from the start–end midpoint.
+    /// Curved: where the curve passes. Elbow: shifts the middle segment. Nil = automatic.
+    public var bendOffset: CGPoint?
+
+    /// Outward direction of the bound target side at each end, kept up to date
+    /// by the canvas when it re-applies bindings (transient, not persisted).
+    public var startDirection: CGVector?
+    public var endDirection: CGVector?
+
     // MARK: - Optional Label
 
     /// Text label displayed at the line's midpoint
@@ -155,6 +175,120 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         atan2(endPoint.y - startPoint.y, endPoint.x - startPoint.x)
     }
 
+    // MARK: - Route Geometry
+
+    /// Whether either end is attached to another object
+    public var isBound: Bool { startBinding != nil || endBinding != nil }
+
+    /// Outward directions used for routing: the resolved one, else the binding's side
+    var routeStartDirection: CGVector? { startBinding.map { startDirection ?? $0.side.outward } }
+    var routeEndDirection: CGVector? { endBinding.map { endDirection ?? $0.side.outward } }
+
+    /// The segments this line is drawn with
+    public var segments: [RouteSegment] {
+        ConnectorGeometry.route(
+            routing, from: startPoint, to: endPoint,
+            startDir: routeStartDirection, endDir: routeEndDirection,
+            bendOffset: bendOffset
+        )
+    }
+
+    /// The route flattened into points (curves sampled)
+    public var polyline: [CGPoint] { ConnectorGeometry.polyline(segments) }
+
+    /// Bounds of the drawn route. Unlike `boundingBox()`, includes a curve's bulge
+    /// and an elbow's detours.
+    public var routeBounds: CGRect {
+        let pts = polyline
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    /// Where the label sits. On curves and elbows it rides the bend handle (the middle
+    /// segment of an elbow), which stays put as the ends move instead of sliding round
+    /// corners. An elbow with no middle segment (an L) falls back to halfway along it.
+    public var labelCenter: CGPoint {
+        guard routing != .straight else { return midPoint }
+        return bendHandlePoint ?? ConnectorGeometry.midpoint(of: polyline)
+    }
+
+    /// Angle the end arrowhead points, following the route's last direction
+    public var endTangent: CGFloat {
+        switch segments.last! {
+        case let .line(a, b):
+            return atan2(b.y - a.y, b.x - a.x)
+        case let .cubic(p0, p1, p2, p3):
+            let from = p2 != p3 ? p2 : (p1 != p3 ? p1 : p0)
+            return atan2(p3.y - from.y, p3.x - from.x)
+        }
+    }
+
+    /// Angle the start arrowhead points, away from the route's first direction
+    public var startTangent: CGFloat {
+        switch segments.first! {
+        case let .line(a, b):
+            return atan2(a.y - b.y, a.x - b.x)
+        case let .cubic(p0, p1, p2, p3):
+            let from = p1 != p0 ? p1 : (p2 != p0 ? p2 : p3)
+            return atan2(p0.y - from.y, p0.x - from.x)
+        }
+    }
+
+    /// The draggable bend handle, for curved lines and elbows with a middle segment
+    public var bendHandlePoint: CGPoint? {
+        switch routing {
+        case .straight:
+            return nil
+        case .curved:
+            return segments.first?.point(at: 0.5)
+        case .elbow:
+            guard let (a, b) = elbowMiddleSegment() else { return nil }
+            return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        }
+    }
+
+    /// The elbow segment `bendOffset` slides, found by nudging the offset and seeing
+    /// which segment moves. Nil when the route has no such segment (an L).
+    func elbowMiddleSegment() -> (CGPoint, CGPoint)? {
+        let pts = polyline
+        var probe = self
+        let off = bendOffset ?? .zero
+        probe.bendOffset = CGPoint(x: off.x + 1, y: off.y + 1)
+        let moved = probe.polyline
+        guard moved.count == pts.count, pts.count >= 2 else { return nil }
+        for i in 0..<(pts.count - 1) where pts[i] != moved[i] && pts[i + 1] != moved[i + 1] {
+            return (pts[i], pts[i + 1])
+        }
+        return nil
+    }
+
+    /// Store the bend handle at a canvas point
+    public mutating func setBendHandle(to point: CGPoint) {
+        switch routing {
+        case .straight:
+            bendOffset = nil
+        case .curved:
+            let mid = midPoint
+            // A quadratic passes through mid + offset at t = 0.5
+            bendOffset = CGPoint(x: point.x - mid.x, y: point.y - mid.y)
+        case .elbow:
+            guard let (a, b) = elbowMiddleSegment() else { return }
+            let off = bendOffset ?? .zero
+            // Only the middle segment's cross axis moves
+            bendOffset = abs(a.x - b.x) < 0.5
+                ? CGPoint(x: off.x + point.x - a.x, y: off.y)
+                : CGPoint(x: off.x, y: off.y + point.y - a.y)
+        }
+    }
+
+    /// Re-map bindings after a copy. Bindings whose target isn't in `idMap` are dropped.
+    public mutating func remapBindings(_ idMap: [UUID: UUID]) {
+        startBinding = startBinding.flatMap { b in idMap[b.objectId].map { ConnectorBinding(objectId: $0, anchor: b.anchor) } }
+        endBinding = endBinding.flatMap { b in idMap[b.objectId].map { ConnectorBinding(objectId: $0, anchor: b.anchor) } }
+        if startBinding == nil { startDirection = nil }
+        if endBinding == nil { endDirection = nil }
+    }
+
     // MARK: - Initialization
 
     public init(
@@ -169,7 +303,10 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         label: String = "",
         rotation: CGFloat = 0,
         isLocked: Bool = false,
-        zIndex: Int = 0
+        zIndex: Int = 0,
+        routing: LineRouting = .straight,
+        startBinding: ConnectorBinding? = nil,
+        endBinding: ConnectorBinding? = nil
     ) {
         self.id = id
         self.startPoint = startPoint
@@ -183,6 +320,9 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         self.rotation = rotation
         self.isLocked = isLocked
         self.zIndex = zIndex
+        self.routing = routing
+        self.startBinding = startBinding
+        self.endBinding = endBinding
     }
 
     // MARK: - Codable
@@ -192,6 +332,7 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         case strokeColor, strokeWidth, strokeStyle
         case startArrowHead, endArrowHead
         case label, labelAttributes
+        case routing, startBinding, endBinding, bendOffset
     }
 
     public init(from decoder: Decoder) throws {
@@ -210,6 +351,10 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         endArrowHead = try container.decodeIfPresent(ArrowHead.self, forKey: .endArrowHead) ?? .none
         label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
         labelAttributes = try container.decodeIfPresent(TextAttributes.self, forKey: .labelAttributes) ?? .default
+        routing = try container.decodeIfPresent(LineRouting.self, forKey: .routing) ?? .straight
+        startBinding = try container.decodeIfPresent(ConnectorBinding.self, forKey: .startBinding)
+        endBinding = try container.decodeIfPresent(ConnectorBinding.self, forKey: .endBinding)
+        bendOffset = try container.decodeIfPresent(CGPoint.self, forKey: .bendOffset)
         isEditing = false
     }
 
@@ -228,6 +373,10 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         try container.encode(endArrowHead, forKey: .endArrowHead)
         try container.encode(label, forKey: .label)
         try container.encode(labelAttributes, forKey: .labelAttributes)
+        try container.encode(routing, forKey: .routing)
+        try container.encodeIfPresent(startBinding, forKey: .startBinding)
+        try container.encodeIfPresent(endBinding, forKey: .endBinding)
+        try container.encodeIfPresent(bendOffset, forKey: .bendOffset)
     }
 
     // MARK: - Copy
@@ -245,9 +394,16 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
             label: label,
             rotation: rotation,
             isLocked: false,
-            zIndex: zIndex
+            zIndex: zIndex,
+            routing: routing,
+            // Kept so a paste can re-point them at copied targets (see remapBindings)
+            startBinding: startBinding,
+            endBinding: endBinding
         )
         copy.labelAttributes = labelAttributes
+        copy.bendOffset = bendOffset
+        copy.startDirection = startDirection
+        copy.endDirection = endDirection
         return copy
     }
 
@@ -262,7 +418,7 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         }
 
         // Check line proximity
-        return distanceToLineSegment(localPoint) < max(strokeWidth / 2 + 4, 8)
+        return distanceToRoute(localPoint) < max(strokeWidth / 2 + 4, 8)
     }
 
     public func boundingBox() -> CGRect {
@@ -272,11 +428,25 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
     /// Precise marquee-selection test: returns true only when the line segment (or its label)
     /// actually intersects the marquee rectangle, not just its axis-aligned bounding box.
     public func intersectsRect(_ rect: CGRect) -> Bool {
-        // Fast reject: if the AABB of the line doesn't overlap the rect, nothing can intersect.
-        guard rect.intersects(boundingBox()) else { return false }
-
         // Label area check
         if !label.isEmpty && rect.intersects(labelBounds()) { return true }
+
+        // Curves and elbows: test each piece of the flattened route
+        if routing != .straight {
+            guard rect.intersects(routeBounds.insetBy(dx: -1, dy: -1)) else { return false }
+            let pts = polyline
+            return zip(pts, pts.dropFirst()).contains { a, b in
+                var piece = self
+                piece.routing = .straight
+                piece.startPoint = a
+                piece.endPoint = b
+                piece.label = ""
+                return piece.intersectsRect(rect)
+            }
+        }
+
+        // Fast reject: if the AABB of the line doesn't overlap the rect, nothing can intersect.
+        guard rect.intersects(boundingBox()) else { return false }
 
         // Either endpoint inside the rect
         if rect.contains(startPoint) || rect.contains(endPoint) { return true }
@@ -323,14 +493,19 @@ public struct LineObject: CanvasObject, StrokableObject, TextContentObject, Copy
         if hypot(localPoint.x - endPoint.x, localPoint.y - endPoint.y) <= threshold {
             return .controlPoint(index: 1)
         }
+        // Bend handle of curves and elbows
+        if let bend = bendHandlePoint,
+           hypot(localPoint.x - bend.x, localPoint.y - bend.y) <= threshold {
+            return .controlPoint(index: 2)
+        }
 
         // Check label area
         if !label.isEmpty && labelBounds().contains(localPoint) {
             return .label
         }
 
-        // Check line proximity using point-to-line-segment distance
-        if distanceToLineSegment(localPoint) <= threshold {
+        // Check line proximity using point-to-route distance
+        if distanceToRoute(localPoint) <= threshold {
             return .body
         }
 
@@ -357,6 +532,15 @@ extension LineObject {
 // MARK: - Geometry Helpers
 
 private extension LineObject {
+    /// Shortest distance from a point to the drawn route
+    func distanceToRoute(_ point: CGPoint) -> CGFloat {
+        guard routing != .straight else { return distanceToLineSegment(point) }
+        let pts = polyline
+        return zip(pts, pts.dropFirst())
+            .map { ConnectorGeometry.distance(from: point, toSegment: $0, $1) }
+            .min() ?? .infinity
+    }
+
     /// Compute the shortest distance from a point to the line segment (startPoint, endPoint)
     func distanceToLineSegment(_ point: CGPoint) -> CGFloat {
         let dx = endPoint.x - startPoint.x
@@ -382,8 +566,8 @@ private extension LineObject {
     func labelBounds() -> CGRect {
         let labelSize = estimateLabelSize()
         return CGRect(
-            x: midPoint.x - labelSize.width / 2,
-            y: midPoint.y - labelSize.height / 2,
+            x: labelCenter.x - labelSize.width / 2,
+            y: labelCenter.y - labelSize.height / 2,
             width: labelSize.width,
             height: labelSize.height
         )
@@ -420,6 +604,12 @@ extension LineObject: CustomizableObject {
            let end = ArrowHead(rawValue: endRaw) {
             self.endArrowHead = end
         }
+        if let routingRaw = attributes["routing"] as? String,
+           let newRouting = LineRouting(rawValue: routingRaw),
+           newRouting != routing {
+            self.routing = newRouting
+            self.bendOffset = nil   // an old bend means something else in the new routing
+        }
     }
 
     public func getCustomAttributes() -> [String: Any] {
@@ -428,6 +618,7 @@ extension LineObject: CustomizableObject {
         // Always include arrowhead attributes
         attrs["startArrowHead"] = startArrowHead.rawValue
         attrs["endArrowHead"] = endArrowHead.rawValue
+        attrs["routing"] = routing.rawValue
 
         return attrs
     }

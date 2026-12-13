@@ -48,9 +48,10 @@ public struct LineTool: CanvasTool {
         let shiftHeld = NSEvent.modifierFlags.contains(.shift)
         let end = shiftHeld ? constrainLineToAngle(from: start, to: current) : current
 
-        guard let mockLine = makeLine(from: start, to: end, viewModel: viewModel) else {
+        guard let line = makeLine(from: start, to: end, viewModel: viewModel) else {
             return AnyView(EmptyView())
         }
+        let mockLine = viewModel.connect(line, allowBinding: connectorBindingAllowed).0
 
         return AnyView(
             LineObjectView(object: mockLine, isSelected: false, viewModel: viewModel)
@@ -66,6 +67,14 @@ public struct LineTool: CanvasTool {
             viewModel.dragStartPoint = start
         }
         viewModel.currentDragPoint = current
+
+        // Outline the object the end would attach to
+        let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+        let end = shiftHeld ? constrainLineToAngle(from: start, to: current) : current
+        let endTarget = makeLine(from: start, to: end, viewModel: viewModel).flatMap {
+            viewModel.connect($0, allowBinding: connectorBindingAllowed).endTarget
+        }
+        viewModel.setConnectorHighlight(endTarget)
     }
 
     public func handleDragEnded(
@@ -76,7 +85,8 @@ public struct LineTool: CanvasTool {
     ) {
         let finalEnd = shiftHeld ? constrainLineToAngle(from: start, to: end) : end
         guard let line = makeLine(from: start, to: finalEnd, viewModel: viewModel) else { return }
-        viewModel.addObject(line)
+        viewModel.addObject(viewModel.connect(line, allowBinding: connectorBindingAllowed).0)
+        viewModel.setConnectorHighlight(nil)
     }
 
     // MARK: - Private Helpers
@@ -96,12 +106,16 @@ public struct LineTool: CanvasTool {
         let strokeWidth = attrs["strokeWidth"] as? CGFloat ?? 2.0
         let strokeStyle = attrs["strokeStyle"] as? StrokeStyleType ?? .solid
 
+        let customAttrs = attrs[ObjectAttributes.customAttributes] as? [String: Any] ?? [:]
+        let routing = (customAttrs[ArrowTool.CustomAttr.routing] as? String).flatMap(LineRouting.init(rawValue:)) ?? .straight
+
         return LineObject(
             startPoint: start,
             endPoint: end,
             strokeColor: strokeColor,
             strokeWidth: strokeWidth,
-            strokeStyle: strokeStyle
+            strokeStyle: strokeStyle,
+            routing: routing
         )
     }
 }

@@ -63,6 +63,11 @@ public struct CanvasView: View {
     // Line control point drag state
     @State private var draggingControlPointIndex: Int?
     @State private var draggingControlPointObjectId: UUID?
+    /// The line as it was when its endpoint or bend handle drag began (for undo)
+    @State private var controlPointDragSnapshot: AnyCanvasObject?
+    /// Selected objects as they were when a select-tool drag began. Used for undo when
+    /// a move or resize detaches connector ends, which geometry-only undo can't restore.
+    @State private var dragStartSnapshots: [AnyCanvasObject]?
 
     // Smart guide state for moves (captured at move start)
     @State private var moveStartBounds: CGRect?
@@ -109,6 +114,11 @@ public struct CanvasView: View {
                             current: current,
                             viewModel: viewModel
                         )
+                    }
+
+                    // Object a line end is about to attach to
+                    if let highlight = viewModel.connectorHighlight {
+                        ConnectorHighlightView(highlight: highlight, scale: viewModel.viewport.scale)
                     }
 
                 }
@@ -342,10 +352,12 @@ public struct CanvasView: View {
 
             // Check if we're starting a new drag
             if draggedObjectId == nil && !isMarqueeSelecting && activeHandleZone == nil && draggingControlPointIndex == nil {
+                dragStartSnapshots = viewModel.selectedObjects
                 // First check if we hit a line object's control point
                 if let (lineId, cpIndex) = hitTestLineControlPoint(at: canvasStart) {
                     draggingControlPointObjectId = lineId
                     draggingControlPointIndex = cpIndex
+                    controlPointDragSnapshot = viewModel.object(withId: lineId)
                     if !viewModel.isSelected(lineId) {
                         viewModel.selectObjectOnly(id: lineId)
                     }
@@ -426,7 +438,39 @@ public struct CanvasView: View {
             // Handle line control point dragging
             if let cpIndex = draggingControlPointIndex,
                let objId = draggingControlPointObjectId {
+                // Bend handle of a curve or elbow
+                if cpIndex == 2 {
+                    viewModel.updateObject(withId: objId, as: LineObject.self) { $0.setBendHandle(to: canvasLocation) }
+                    return
+                }
+
                 let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+
+                // Attach to an object under the pointer (Shift constrains the angle instead, ⌘ opts out)
+                let otherEnd = viewModel.object(withId: objId)?.asType(LineObject.self).map {
+                    cpIndex == 0 ? $0.endPoint : $0.startPoint
+                }
+                let target = !shiftHeld && connectorBindingAllowed
+                    ? viewModel.connectorTarget(at: canvasLocation, excluding: [objId], toward: otherEnd)
+                    : nil
+                viewModel.setConnectorHighlight(target)
+                if let target {
+                    viewModel.setSnapGuides([])
+                    viewModel.updateObject(withId: objId, as: LineObject.self) { line in
+                        let direction = target.binding.direction(rotation: target.rotation)
+                        if cpIndex == 0 {
+                            line.startPoint = target.point
+                            line.startBinding = target.binding
+                            line.startDirection = direction
+                        } else {
+                            line.endPoint = target.point
+                            line.endBinding = target.binding
+                            line.endDirection = direction
+                        }
+                    }
+                    return
+                }
+
                 let screenDistance = hypot(
                     value.location.x - value.startLocation.x,
                     value.location.y - value.startLocation.y
@@ -448,8 +492,12 @@ public struct CanvasView: View {
                     }
                     if cpIndex == 0 {
                         line.startPoint = newPoint
+                        line.startBinding = nil
+                        line.startDirection = nil
                     } else {
                         line.endPoint = newPoint
+                        line.endBinding = nil
+                        line.endDirection = nil
                     }
                 }
                 return
@@ -480,6 +528,7 @@ public struct CanvasView: View {
                         let snapAngle = CGFloat.pi / 12 // 15 degrees
                         angleDelta = ((initialRotation + angleDelta) / snapAngle).rounded() * snapAngle - initialRotation
                     }
+                    viewModel.batchObjectChanges {
                     for id in viewModel.selectedIds {
                         let objInitialRotation = initialObjectRotations[id] ?? 0
                         let newRotation = objInitialRotation + angleDelta
@@ -492,6 +541,7 @@ public struct CanvasView: View {
                         } else {
                             viewModel.updateObjectRotation(id: id, rotation: newRotation)
                         }
+                    }
                     }
                     return
                 case .move:
@@ -670,7 +720,9 @@ public struct CanvasView: View {
 
         guard newWidth > 5 && newHeight > 5 else { return }  // Minimum size
 
-        // Apply scaled position and size to each selected object
+        // Apply scaled position and size to each selected object, as one change
+        // so connectors resized together with their targets stay attached
+        viewModel.batchObjectChanges {
         for (id, origFrame) in initialObjectFrames {
             let relX = (origFrame.minX - origMinX) / origWidth
             let relY = (origFrame.minY - origMinY) / origHeight
@@ -714,6 +766,7 @@ public struct CanvasView: View {
                 position: CGPoint(x: newObjX, y: newObjY),
                 size: CGSize(width: newObjW, height: newObjH)
             )
+        }
         }
     }
 
@@ -971,10 +1024,29 @@ public struct CanvasView: View {
                 }
             }
 
-            if !beforeStates.isEmpty {
+            // Connector ends detached by this drag: geometry-only undo wouldn't reattach them
+            let ids = Set(initialObjectFrames.keys)
+            let before = (dragStartSnapshots ?? []).filter { ids.contains($0.id) }
+            let after = before.compactMap { viewModel.object(withId: $0.id) }
+            let bindingsChanged = zip(before, after).contains { old, new in
+                guard let o = old.asType(LineObject.self), let n = new.asType(LineObject.self) else { return false }
+                return o.startBinding != n.startBinding || o.endBinding != n.endBinding
+            }
+
+            if bindingsChanged && before.count == ids.count {
+                let action = UpdateAttributesAction(objectIds: ids, beforeObjects: before, afterObjects: after)
+                viewModel.undoManager?.recordWithoutExecuting(action)
+            } else if !beforeStates.isEmpty {
                 let action = TransformObjectsAction(beforeStates: beforeStates, afterStates: afterStates)
                 viewModel.undoManager?.recordWithoutExecuting(action)
             }
+        }
+
+        // Endpoint or bend handle drags: undo restores the whole line, bindings included
+        if let snapshot = controlPointDragSnapshot, distance >= 5,
+           let current = viewModel.object(withId: snapshot.id) {
+            let action = UpdateAttributesAction(objectIds: [snapshot.id], beforeObjects: [snapshot], afterObjects: [current])
+            viewModel.undoManager?.recordWithoutExecuting(action)
         }
 
         // Reset drag state
@@ -986,6 +1058,9 @@ public struct CanvasView: View {
         resizeAnchor = nil
         draggingControlPointIndex = nil
         draggingControlPointObjectId = nil
+        controlPointDragSnapshot = nil
+        dragStartSnapshots = nil
+        viewModel.setConnectorHighlight(nil)
         moveStartBounds = nil
         snapCandidates = []
         appliedTranslation = .zero
@@ -1136,6 +1211,9 @@ public struct CanvasView: View {
             }
             if hypot(point.x - line.endPoint.x, point.y - line.endPoint.y) <= threshold {
                 return (line.id, 1)
+            }
+            if let bend = line.bendHandlePoint, hypot(point.x - bend.x, point.y - bend.y) <= threshold {
+                return (line.id, 2)
             }
         }
         return nil

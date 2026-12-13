@@ -157,6 +157,8 @@ public final class PathTool: CanvasTool {
         guard points.count >= 2 else { return }
 
         let attrs = viewModel.currentToolAttributes
+        let custom = attrs[ObjectAttributes.customAttributes] as? [String: Any] ?? [:]
+        let head = { (key: String) in (custom[key] as? String).flatMap(ArrowHead.init(rawValue:)) ?? .none }
         let path = PathObject(
             nodes: points,
             isClosed: closed && points.count >= 2,
@@ -164,7 +166,9 @@ public final class PathTool: CanvasTool {
             strokeWidth: attrs[ObjectAttributes.strokeWidth] as? CGFloat ?? 2,
             strokeStyle: attrs[ObjectAttributes.strokeStyle] as? StrokeStyleType ?? .solid,
             fillColor: attrs[ObjectAttributes.fillColor] as? Color ?? .white,
-            fillOpacity: attrs[ObjectAttributes.fillOpacity] as? CGFloat ?? 0
+            fillOpacity: attrs[ObjectAttributes.fillOpacity] as? CGFloat ?? 0,
+            startArrowHead: head("startArrowHead"),
+            endArrowHead: head("endArrowHead")
         )
         viewModel.addObject(path)
     }

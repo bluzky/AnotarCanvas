@@ -85,4 +85,14 @@ public struct CodableCanvasObject: Codable {
         let copied = decoded.copied(newId: newId, zIndex: zIndex, offset: offset)
         return AnyCanvasObject(copied)
     }
+
+    /// Like `toAnyCanvasObject`, also returning the copied object's original id
+    /// so references between pasted objects (connector bindings) can be re-pointed.
+    @MainActor
+    public func toAnyCanvasObjectKeepingOriginalId(newId: UUID, zIndex: Int, offset: CGPoint) -> (UUID, AnyCanvasObject)? {
+        guard let decoded = CodableObjectRegistry.decode(discriminator: typeDiscriminator, data: objectData) else {
+            return nil
+        }
+        return (decoded.id, AnyCanvasObject(decoded.copied(newId: newId, zIndex: zIndex, offset: offset)))
+    }
 }

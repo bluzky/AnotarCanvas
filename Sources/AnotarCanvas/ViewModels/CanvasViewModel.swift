@@ -104,7 +104,20 @@ public class CanvasViewModel: ObservableObject {
     // MARK: - Unified Object Storage
 
     /// Primary storage for all canvas objects, sorted by zIndex
-    @Published public private(set) var objects: [AnyCanvasObject] = []
+    @Published public private(set) var objects: [AnyCanvasObject] = [] {
+        // Bound line ends follow their targets after every change (move, resize, undo…)
+        didSet { reapplyConnectorBindings(previous: oldValue) }
+    }
+
+    /// Guards against re-entry while bindings write back into `objects`
+    var isReapplyingConnectorBindings = false
+
+    /// Nesting depth of `batchObjectChanges`, and the objects before the outermost batch
+    var connectorBatchDepth = 0
+    var connectorBatchStart: [AnyCanvasObject]?
+
+    /// Target outline shown while a line end is being attached
+    @Published public internal(set) var connectorHighlight: ConnectorHighlight?
 
     /// Next available zIndex for new objects
     private var nextZIndex: Int = 0
@@ -346,8 +359,10 @@ public class CanvasViewModel: ObservableObject {
 
     /// Update attributes on all selected objects
     public func updateSelected(_ attributes: ObjectAttributes) {
-        for id in selectedIds {
-            updateObject(id, attributes: attributes)
+        batchObjectChanges {
+            for id in selectedIds {
+                updateObject(id, attributes: attributes)
+            }
         }
         refreshSelectionCache()
     }
@@ -776,8 +791,10 @@ public class CanvasViewModel: ObservableObject {
 
     /// Move all selected objects by offset (skips locked objects)
     public func moveSelectedObjects(by offset: CGSize) {
-        for id in selectionState.selectedIds {
-            moveObject(id: id, by: offset)
+        batchObjectChanges {
+            for id in selectionState.selectedIds {
+                moveObject(id: id, by: offset)
+            }
         }
     }
 
@@ -848,14 +865,27 @@ public class CanvasViewModel: ObservableObject {
         }
 
         var pastedIds = Set<UUID>()
+        var pasted: [AnyCanvasObject] = []
+        var idMap: [UUID: UUID] = [:]   // original id → pasted id
 
         for codable in codableObjects {
             let newId = UUID()
-            guard let newObj = codable.toAnyCanvasObject(newId: newId, zIndex: nextZIndex, offset: pasteOffset) else { continue }
+            guard let (originalId, newObj) = codable.toAnyCanvasObjectKeepingOriginalId(
+                newId: newId, zIndex: nextZIndex, offset: pasteOffset
+            ) else { continue }
             nextZIndex += 1
-            objects.append(newObj)
+            idMap[originalId] = newId
+            pasted.append(newObj)
             pastedIds.insert(newId)
         }
+
+        // Connectors stay attached only to targets that were copied with them
+        for i in pasted.indices {
+            guard var line = pasted[i].asType(LineObject.self), line.isBound else { continue }
+            line.remapBindings(idMap)
+            pasted[i] = AnyCanvasObject(line)
+        }
+        objects.append(contentsOf: pasted)
 
         sortObjectsByZIndex()
         endAllEditing()
@@ -973,6 +1003,10 @@ public class CanvasViewModel: ObservableObject {
     /// Locked objects are included in the reference-edge calculation but are not moved.
     /// Requires at least 2 selected objects; returns early otherwise.
     public func alignSelected(_ action: AlignmentAction) {
+        batchObjectChanges { _alignSelected(action) }
+    }
+
+    private func _alignSelected(_ action: AlignmentAction) {
         let selected = selectedObjects
         guard selected.count >= 2 else { return }
 
@@ -1027,6 +1061,10 @@ public class CanvasViewModel: ObservableObject {
     /// Locked objects are not moved but are included in the total object width/height calculation.
     /// Requires at least 3 selected objects; returns early otherwise.
     public func distributeSelected(_ action: DistributionAction) {
+        batchObjectChanges { _distributeSelected(action) }
+    }
+
+    private func _distributeSelected(_ action: DistributionAction) {
         let selected = selectedObjects
         guard selected.count >= 3 else { return }
 
@@ -1138,7 +1176,8 @@ public class CanvasViewModel: ObservableObject {
         var minX = CGFloat.infinity, minY = CGFloat.infinity
         var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
         for obj in objects {
-            let bbox = obj.boundingBox()
+            // A curve can bulge past its endpoints' box
+            let bbox = obj.asType(LineObject.self)?.routeBounds.union(obj.boundingBox()) ?? obj.boundingBox()
             minX = min(minX, bbox.minX)
             minY = min(minY, bbox.minY)
             maxX = max(maxX, bbox.maxX)
@@ -1224,6 +1263,11 @@ public class CanvasViewModel: ObservableObject {
         objects.removeAll { ids.contains($0.id) }
         sortObjectsByZIndex()
         refreshSelectionCache()
+    }
+
+    /// Write back objects whose bound line ends were re-applied (same order, same ids)
+    internal func _writeReappliedConnectors(_ updated: [AnyCanvasObject]) {
+        objects = updated
     }
 
     /// Update object at index (for undo/redo)
