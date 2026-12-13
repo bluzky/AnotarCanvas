@@ -79,7 +79,7 @@ public class UndoManager: ObservableObject {
         guard let action = undoStack.popLast() else { return }
 
         // Undo the action
-        action.undo(on: viewModel)
+        viewModel.batchObjectChanges { action.undo(on: viewModel) }
 
         // Add to redo stack
         redoStack.append(action)
@@ -91,7 +91,7 @@ public class UndoManager: ObservableObject {
         guard let action = redoStack.popLast() else { return }
 
         // Re-execute the action
-        action.execute(on: viewModel)
+        viewModel.batchObjectChanges { action.execute(on: viewModel) }
 
         // Add back to undo stack
         undoStack.append(action)

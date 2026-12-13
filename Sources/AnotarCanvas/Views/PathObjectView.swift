@@ -17,12 +17,29 @@ private struct PathShapeContent: View {
             height: max(object.size.height + object.strokeWidth, object.strokeWidth)
         )
         let local = object.localPath().offsetBy(dx: pad, dy: pad)
+        // Where canvas points land inside this frame (boundingBox already includes the pad)
+        let origin = object.boundingBox().origin
+        let toLocal = { (p: CGPoint) in CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
         ZStack {
             if object.isClosed {
                 local.fill(object.fillColor.opacity(object.fillOpacity))
             }
             if object.hasStroke {
-                local.stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
+                if object.showsArrowHeads {
+                    // Stroke pulled back under solid heads, then the heads
+                    let nodes = object.nodesShortenedForArrowHeads(
+                        start: LineRendering.shortening(for: object.startArrowHead),
+                        end: LineRendering.shortening(for: object.endArrowHead)
+                    )
+                    PathObject.buildPath(nodes: nodes.map { $0.mapped(toLocal) }, closed: false)
+                        .stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
+                    ArrowHeadView(tip: toLocal(object.nodes[0].point), angle: object.startTangent,
+                                  style: object.startArrowHead, color: object.strokeColor, lineWidth: object.strokeWidth)
+                    ArrowHeadView(tip: toLocal(object.nodes[object.nodes.count - 1].point), angle: object.endTangent,
+                                  style: object.endArrowHead, color: object.strokeColor, lineWidth: object.strokeWidth)
+                } else {
+                    local.stroke(object.strokeColor, style: object.swiftUIStrokeStyle)
+                }
             }
         }
         .frame(width: frameSize.width, height: frameSize.height)

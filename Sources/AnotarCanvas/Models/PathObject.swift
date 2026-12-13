@@ -61,6 +61,16 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
     public var fillColor: Color = .white
     public var fillOpacity: CGFloat = 0
 
+    // MARK: - Arrowheads (drawn on open paths only)
+
+    public var startArrowHead: ArrowHead = .none
+    public var endArrowHead: ArrowHead = .none
+
+    /// Whether arrowheads are drawn: only open paths have ends
+    public var showsArrowHeads: Bool {
+        !isClosed && nodes.count >= 2 && (startArrowHead != .none || endArrowHead != .none)
+    }
+
     // MARK: - Init
 
     public init(
@@ -74,10 +84,14 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
         fillOpacity: CGFloat = 0,
         rotation: CGFloat = 0,
         isLocked: Bool = false,
-        zIndex: Int = 0
+        zIndex: Int = 0,
+        startArrowHead: ArrowHead = .none,
+        endArrowHead: ArrowHead = .none
     ) {
         self.id = id
         self.nodes = nodes
+        self.startArrowHead = startArrowHead
+        self.endArrowHead = endArrowHead
         self.isClosed = isClosed
         self.strokeColor = strokeColor
         self.strokeWidth = strokeWidth
@@ -205,6 +219,7 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
         case id, nodes, isClosed, rotation, isLocked, zIndex
         case strokeColor, strokeWidth, strokeStyle
         case fillColor, fillOpacity
+        case startArrowHead, endArrowHead
     }
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +235,8 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
         strokeStyle = try container.decodeIfPresent(StrokeStyleType.self, forKey: .strokeStyle) ?? .solid
         fillColor = try container.decodeIfPresent(CodableColor.self, forKey: .fillColor)?.color ?? .white
         fillOpacity = try container.decodeIfPresent(CGFloat.self, forKey: .fillOpacity) ?? 0
+        startArrowHead = try container.decodeIfPresent(ArrowHead.self, forKey: .startArrowHead) ?? .none
+        endArrowHead = try container.decodeIfPresent(ArrowHead.self, forKey: .endArrowHead) ?? .none
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -235,6 +252,8 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
         try container.encode(strokeStyle, forKey: .strokeStyle)
         try container.encode(CodableColor(fillColor), forKey: .fillColor)
         try container.encode(fillOpacity, forKey: .fillOpacity)
+        try container.encode(startArrowHead, forKey: .startArrowHead)
+        try container.encode(endArrowHead, forKey: .endArrowHead)
     }
 
     // MARK: - Copy
@@ -251,7 +270,66 @@ public struct PathObject: CanvasObject, StrokableObject, FillableObject, Copyabl
             fillOpacity: fillOpacity,
             rotation: rotation,
             isLocked: false,
-            zIndex: zIndex
+            zIndex: zIndex,
+            startArrowHead: startArrowHead,
+            endArrowHead: endArrowHead
         )
+    }
+}
+
+// MARK: - Arrowhead Geometry
+
+extension PathObject {
+    /// Angle the start arrowhead points: out of the path along its first direction
+    public var startTangent: CGFloat {
+        guard nodes.count >= 2 else { return 0 }
+        let tip = nodes[0].point
+        let from = [nodes[0].controlOut, nodes[1].controlIn, nodes[1].point]
+            .compactMap { $0 }.first { $0 != tip } ?? nodes[1].point
+        return atan2(tip.y - from.y, tip.x - from.x)
+    }
+
+    /// Angle the end arrowhead points: along the path's last direction
+    public var endTangent: CGFloat {
+        guard nodes.count >= 2 else { return 0 }
+        let last = nodes[nodes.count - 1], prev = nodes[nodes.count - 2]
+        let tip = last.point
+        let from = [last.controlIn, prev.controlOut, prev.point]
+            .compactMap { $0 }.first { $0 != tip } ?? prev.point
+        return atan2(tip.y - from.y, tip.x - from.x)
+    }
+
+    /// Nodes with the open ends pulled back under solid arrowheads, so the stroke
+    /// doesn't poke through them. End handles move with their points.
+    func nodesShortenedForArrowHeads(start: CGFloat, end: CGFloat) -> [PathNode] {
+        guard showsArrowHeads else { return nodes }
+        var result = nodes
+        func pull(_ index: Int, angle: CGFloat, by distance: CGFloat) {
+            guard distance > 0 else { return }
+            let dx = -cos(angle) * distance, dy = -sin(angle) * distance
+            result[index] = result[index].offsetBy(dx: dx, dy: dy)
+        }
+        pull(0, angle: startTangent, by: start)
+        pull(result.count - 1, angle: endTangent, by: end)
+        return result
+    }
+}
+
+// MARK: - CustomizableObject
+
+extension PathObject: CustomizableObject {
+    public mutating func applyCustomAttributes(_ attributes: [String: Any]) {
+        if let raw = attributes["startArrowHead"] as? String, let head = ArrowHead(rawValue: raw) {
+            startArrowHead = head
+        }
+        if let raw = attributes["endArrowHead"] as? String, let head = ArrowHead(rawValue: raw) {
+            endArrowHead = head
+        }
+    }
+
+    public func getCustomAttributes() -> [String: Any] {
+        // Closed paths have no ends, so they don't offer arrowheads
+        guard !isClosed else { return [:] }
+        return ["startArrowHead": startArrowHead.rawValue, "endArrowHead": endArrowHead.rawValue]
     }
 }

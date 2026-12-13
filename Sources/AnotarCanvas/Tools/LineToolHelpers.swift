@@ -5,7 +5,7 @@
 //  Shared geometry helpers for line and arrow tools.
 //
 
-import CoreGraphics
+import AppKit
 
 /// Constrains an endpoint to the nearest 15-degree angle from the start point.
 /// Used by both LineTool and ArrowTool for shift+drag snapping.
@@ -20,4 +20,10 @@ public func constrainLineToAngle(from start: CGPoint, to end: CGPoint) -> CGPoin
         x: start.x + distance * cos(snappedAngle),
         y: start.y + distance * sin(snappedAngle)
     )
+}
+
+/// Line ends attach to objects under them unless ⌘ is held (⌘ also skips snapping).
+@MainActor
+var connectorBindingAllowed: Bool {
+    !NSEvent.modifierFlags.contains(.command)
 }

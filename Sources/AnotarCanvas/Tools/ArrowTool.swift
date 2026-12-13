@@ -32,6 +32,7 @@ public struct ArrowTool: CanvasTool {
     public enum CustomAttr {
         public static let startArrowHead = "startArrowHead"
         public static let endArrowHead = "endArrowHead"
+        public static let routing = "routing"
     }
 
     // MARK: - Note
@@ -47,9 +48,10 @@ public struct ArrowTool: CanvasTool {
         let shiftHeld = NSEvent.modifierFlags.contains(.shift)
         let end = shiftHeld ? constrainLineToAngle(from: start, to: current) : current
 
-        guard let mockArrow = makeArrow(from: start, to: end, viewModel: viewModel) else {
+        guard let arrow = makeArrow(from: start, to: end, viewModel: viewModel) else {
             return AnyView(EmptyView())
         }
+        let mockArrow = viewModel.connect(arrow, allowBinding: connectorBindingAllowed).0
 
         return AnyView(
             LineObjectView(object: mockArrow, isSelected: false, viewModel: viewModel)
@@ -65,6 +67,14 @@ public struct ArrowTool: CanvasTool {
             viewModel.dragStartPoint = start
         }
         viewModel.currentDragPoint = current
+
+        // Outline the object the end would attach to
+        let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+        let end = shiftHeld ? constrainLineToAngle(from: start, to: current) : current
+        let endTarget = makeArrow(from: start, to: end, viewModel: viewModel).flatMap {
+            viewModel.connect($0, allowBinding: connectorBindingAllowed).endTarget
+        }
+        viewModel.setConnectorHighlight(endTarget)
     }
 
     public func handleDragEnded(
@@ -75,7 +85,8 @@ public struct ArrowTool: CanvasTool {
     ) {
         let finalEnd = shiftHeld ? constrainLineToAngle(from: start, to: end) : end
         guard let arrow = makeArrow(from: start, to: finalEnd, viewModel: viewModel) else { return }
-        viewModel.addObject(arrow)
+        viewModel.addObject(viewModel.connect(arrow, allowBinding: connectorBindingAllowed).0)
+        viewModel.setConnectorHighlight(nil)
     }
 
     // MARK: - Private Helpers
@@ -113,6 +124,8 @@ public struct ArrowTool: CanvasTool {
             endArrow = .open
         }
 
+        let routing = (customAttrs[CustomAttr.routing] as? String).flatMap(LineRouting.init(rawValue:)) ?? .straight
+
         return LineObject(
             startPoint: start,
             endPoint: end,
@@ -120,59 +133,8 @@ public struct ArrowTool: CanvasTool {
             strokeWidth: strokeWidth,
             strokeStyle: strokeStyle,
             startArrowHead: startArrow,
-            endArrowHead: endArrow
+            endArrowHead: endArrow,
+            routing: routing
         )
-    }
-
-    // MARK: - Custom Tool Controls
-
-    public func customToolControls(viewModel: CanvasViewModel) -> AnyView? {
-        AnyView(ArrowToolControls(viewModel: viewModel))
-    }
-}
-
-// MARK: - Arrow Tool UI Controls
-
-struct ArrowToolControls: View {
-    @ObservedObject var viewModel: CanvasViewModel
-
-    private var currentStart: ArrowHead {
-        ArrowHead(rawValue: viewModel.getCustomToolAttribute(key: ArrowTool.CustomAttr.startArrowHead) ?? "none") ?? .none
-    }
-
-    private var currentEnd: ArrowHead {
-        ArrowHead(rawValue: viewModel.getCustomToolAttribute(key: ArrowTool.CustomAttr.endArrowHead) ?? "open") ?? .open
-    }
-
-    var body: some View {
-        Group {
-            arrowHeadMenu(label: "Start", current: currentStart) { style in
-                viewModel.updateCustomToolAttribute(key: ArrowTool.CustomAttr.startArrowHead, value: style.rawValue)
-            }
-
-            arrowHeadMenu(label: "End", current: currentEnd) { style in
-                viewModel.updateCustomToolAttribute(key: ArrowTool.CustomAttr.endArrowHead, value: style.rawValue)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func arrowHeadMenu(label: String, current: ArrowHead, onSelect: @escaping (ArrowHead) -> Void) -> some View {
-        Menu {
-            ForEach(ArrowHead.allCases, id: \.self) { style in
-                Button(action: { onSelect(style) }) {
-                    if style == current {
-                        Label(style.rawValue.capitalized, systemImage: "checkmark")
-                    } else {
-                        Text(style.rawValue.capitalized)
-                    }
-                }
-            }
-        } label: {
-            Text("\(label): \(current.rawValue.capitalized)")
-                .font(.body)
-                .frame(minWidth: 60)
-        }
-        .menuStyle(.borderlessButton)
     }
 }
